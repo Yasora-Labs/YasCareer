@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import ipaddress
+import re
 import socket
 from urllib.parse import urljoin, urlparse
 
@@ -11,6 +12,12 @@ import httpx
 
 MAX_RESPONSE_BYTES = 5 * 1024 * 1024
 MAX_REDIRECTS = 3
+_NAT64_WELL_KNOWN = ipaddress.ip_network("64:ff9b::/96")
+_NAT64_LOCAL = ipaddress.ip_network("64:ff9b:1::/48")
+_NON_CANONICAL_IPV4 = re.compile(
+    r"^(?:0x[0-9a-f]+|0[0-7]+|\d+)(?:\.(?:0x[0-9a-f]+|0[0-7]+|\d+)){0,3}$",
+    re.IGNORECASE,
+)
 
 
 class UnsafeTargetError(ValueError):
@@ -18,8 +25,11 @@ class UnsafeTargetError(ValueError):
 
 
 def _is_public(ip: ipaddress._BaseAddress) -> bool:
-    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped:
-        ip = ip.ipv4_mapped
+    if isinstance(ip, ipaddress.IPv6Address):
+        if ip.ipv4_mapped:
+            ip = ip.ipv4_mapped
+        elif ip in _NAT64_WELL_KNOWN or ip in _NAT64_LOCAL:
+            return False
     return ip.is_global and not ip.is_multicast
 
 
@@ -34,6 +44,8 @@ def check_url_literal(url: str) -> str:
     try:
         ip = ipaddress.ip_address(host)
     except ValueError:
+        if _NON_CANONICAL_IPV4.match(host):
+            raise UnsafeTargetError(f"Non-canonical IPv4 address {host!r} is not allowed") from None
         return host
     if not _is_public(ip):
         raise UnsafeTargetError(f"Address {host} is not a public address")

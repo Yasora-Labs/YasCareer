@@ -1214,7 +1214,7 @@
         {
           "comment": "PackageSource: Local",
           "type": "distribution",
-          "url": "file:///Users/USER/orca/workspaces/YasCareer/viperfish"
+          "url": "file://."
         }
       ],
       "licenses": [

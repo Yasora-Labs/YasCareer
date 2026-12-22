@@ -38,3 +38,21 @@ def test_sdist_and_wheel_contents(tmp_path: Path) -> None:
     with zipfile.ZipFile(wheel) as z:
         assert any(n.endswith("licenses/LICENSE") for n in z.namelist())
         assert not any(Path(n).name in INTERNAL for n in z.namelist())
+
+
+def test_sbom_has_no_local_user_paths() -> None:
+    sbom = (ROOT / "docs" / "audit" / "sbom.cdx.json").read_text()
+    assert "/Users/" not in sbom
+
+
+def test_make_public_candidate_excludes_internal_files(tmp_path: Path) -> None:
+    out = tmp_path / "candidate"
+    subprocess.run(
+        ["bash", "scripts/make_public_candidate.sh", str(out)],
+        cwd=ROOT,
+        check=True,
+        capture_output=True,
+    )
+    assert (out / "LICENSE").exists()
+    for f in INTERNAL:
+        assert not (out / f).exists()
