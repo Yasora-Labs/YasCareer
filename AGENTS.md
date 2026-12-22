@@ -1,7 +1,7 @@
 # YasCareer development instructions
 
 - Project owner: Yasora Labs. Maintain truthful contributions and upstream attribution.
-- No implementation before explicit owner go-ahead. Planning branch contains no application implementation.
+- Implementation is authorized (owner order 2026-12-22). The repo stays private and nothing is published until the owner approves release.
 - Use one selected upstream foundation; preserve upstream Git history and notices.
 - Separate project workspace, credentials, data, worker processes and test fixtures from all other products.
 - Use Orca coordinator for cross-project standards; dedicated worker/worktree for this project. Never activate other worktrees or hijack user focus.

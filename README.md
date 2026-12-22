@@ -39,3 +39,26 @@ uv run pytest -q
 ```
 
 See [ADR-001](docs/ADR-001-foundation.md), [architecture](docs/ARCHITECTURE.md), [platform strategy](docs/PLATFORM_STRATEGY.md), [threat model](docs/THREAT_MODEL.md), [security](SECURITY.md), [toolchain](TOOLCHAIN.md), and [third-party notices](THIRD_PARTY_NOTICES.md).
+
+## Install per platform
+YasCareer is a local Python server (FastAPI + SQLite) with an installable PWA front end. One codebase serves every platform through the browser; there are no native installers.
+
+| Platform | How | Verified |
+|---|---|---|
+| macOS (Apple Silicon) | `uv sync && ./run.sh`, open http://127.0.0.1:8780 | yes |
+| Linux / Windows / macOS Intel | same commands (needs Python 3.12+ and uv) | not verified on these hosts; manual CI workflow `build-matrix.yml` prepared |
+| Android | Chrome on the emulator loaded the app via `adb reverse` and offered "Install and create shortcut" | emulator only, no physical device |
+| iPhone / iPad | Safari "Add to Home Screen" when served over HTTPS or localhost | emulated UA/viewport only; no iOS device |
+
+## Screenshots
+`docs/evidence/` holds desktop 1280x800 (dark, light + RTL), phone 390x844 and Android emulator captures, all with synthetic data.
+
+## Limitations (honest list)
+- Single user, localhost only; no accounts or sync between devices.
+- Database and backups are unencrypted (rely on disk encryption).
+- Feeds: Arbeitnow, Remotive, Greenhouse public APIs only; coverage depends on them.
+- Matching is rule-based and explainable, not a learned model; accuracy tested on small labelled synthetic fixtures only.
+- Applications are never sent by the app; it only tracks them after your explicit confirmation.
+- Reminders are in-app follow-up dates; no OS push notifications.
+- Local AI (Ollama) is optional and off by default.
+- Licence is proposed, not yet activated: see `docs/OPEN_SOURCE_READINESS.md`.

@@ -2,7 +2,7 @@
 
 - **Date:** 2026-12-22
 - **Environment:** macOS Apple Silicon (`arm64`), Python 3.13 (`.venv`)
-- **Obscura Binary:** `/Users/USER/.local/bin/obscura` (`obscura 0.2.8`)
+- **Obscura Binary:** `~/.local/bin/obscura` (`obscura 0.2.8`)
 - **Playwright / Chromium Reference:** `/opt/homebrew/bin/playwright` (`1.66.0`), `chromium_headless_shell-1259` (`chrome-headless-shell-mac-arm64`)
 - **Guardrails:** Tested strictly against a local `127.0.0.1` synthetic HTML fixture with 5 JS-rendered `<li class="job-card">` items and a permissive `robots.txt` (`Allow: /`). No stealth flags, no anti-bot evasion, no external sites.
 
