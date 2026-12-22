@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import http.server
+import sys
 import threading
 from functools import partial
 from pathlib import Path
@@ -104,6 +105,7 @@ async def test_obscura_missing_binary_fallback_and_errors() -> None:
         assert status["obscura_available"] is False
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="process groups (killpg/SIGKILL) are POSIX-only")
 async def test_obscura_timeout_kills_process() -> None:
     fake_proc = AsyncMock()
     fake_proc.pid = 999999
