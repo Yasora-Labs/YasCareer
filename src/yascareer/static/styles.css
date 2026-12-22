@@ -449,6 +449,12 @@ textarea:focus-visible {
   .sidebar-footer .pwa-status { display: none; }
 }
 
+/* 360px phones: 6 tabs leave ~58px each, too narrow for the longest label. */
+@media (max-width: 400px) {
+  .nav-item span[data-short] { font-size: 0; }
+  .nav-item span[data-short]::after { content: attr(data-short); font-size: 11px; }
+}
+
 @media (max-width: 900px) {
   .app-shell {
     padding: 72px 12px calc(84px + env(safe-area-inset-bottom));

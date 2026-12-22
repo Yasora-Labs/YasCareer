@@ -39,3 +39,10 @@ def test_ui_never_mentions_text_direction():
     js = (STATIC / "app.js").read_text()
     assert not re.search(r"\b(RTL|LTR)\b|text direction", visible, re.I)
     assert not re.search(r"Dir:|dirToggle|setDir|Text direction", html + js)
+
+
+def test_longest_tab_label_has_short_form_on_narrow_phones():
+    html = (STATIC / "index.html").read_text()
+    assert 'aria-label="Applications"' in html and 'data-short="Apps"' in html
+    narrow = _block(CSS, "@media (max-width: 400px)")
+    assert "attr(data-short)" in narrow
