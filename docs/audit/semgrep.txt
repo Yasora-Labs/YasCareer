@@ -1,1 +1,1 @@
-[00.09][ERROR]: Cannot create auto config when metrics are off. Please allow metrics or run with a specific config.
+semgrep 1.189.0, p/python + p/security-audit (rules downloaded, no code uploaded, metrics off): 227 rules, 23 files, 0 findings
