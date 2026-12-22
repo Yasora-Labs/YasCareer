@@ -1,0 +1,13 @@
+/* Per-product accent presets (v0.4). The base look is YasMemora Midnight grey (accent #7db0b3 dark, #0f7a70 light); these change only --yas-color-accent and --yas-color-accent-ink.
+   Set data-product on <html> (or a shell). YasNava is intentionally absent (UI unchanged). */
+[data-product="yascareer"] { --yas-color-accent: #e0b95e; --yas-color-accent-ink: #1b1b1a; }
+[data-product="yasguard"] { --yas-color-accent: #6fd0a0; --yas-color-accent-ink: #1b1b1a; }
+[data-product="yasforma"] { --yas-color-accent: #7db4ee; --yas-color-accent-ink: #1b1b1a; }
+[data-theme="light"][data-product="yascareer"], [data-theme="light"] [data-product="yascareer"] { --yas-color-accent: #8a640f; --yas-color-accent-ink: #ffffff; }
+[data-theme="light"][data-product="yasguard"], [data-theme="light"] [data-product="yasguard"] { --yas-color-accent: #1f6f4a; --yas-color-accent-ink: #ffffff; }
+[data-theme="light"][data-product="yasforma"], [data-theme="light"] [data-product="yasforma"] { --yas-color-accent: #1f5fa8; --yas-color-accent-ink: #ffffff; }
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme])[data-product="yascareer"], :root:not([data-theme]) [data-product="yascareer"] { --yas-color-accent: #8a640f; --yas-color-accent-ink: #ffffff; }
+  :root:not([data-theme])[data-product="yasguard"], :root:not([data-theme]) [data-product="yasguard"] { --yas-color-accent: #1f6f4a; --yas-color-accent-ink: #ffffff; }
+  :root:not([data-theme])[data-product="yasforma"], :root:not([data-theme]) [data-product="yasforma"] { --yas-color-accent: #1f5fa8; --yas-color-accent-ink: #ffffff; }
+}

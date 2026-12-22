@@ -1,0 +1,2 @@
+@yasora/design-system v0.4.0 (tag v0.4.0, commit f49689c; code d73cbde)
+Vendored: dist/css/tokens.css, src/css/base.css, src/css/products.css, Inter latin subsets. Components not used (app keeps own classes).
