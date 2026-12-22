@@ -1,0 +1,4 @@
+🐷🔑🐷  TruffleHog. Unearth your secrets. 🐷🔑🐷
+
+2026-12-22T18:38:49+01:00	info-0	trufflehog	running source	{"source_name": "trufflehog - git", "source_type": "SOURCE_TYPE_GIT", "source_id": 1, "job_id": 1, "source_manager_worker_id": "ur0ol", "with_units": true}
+2026-12-22T18:38:49+01:00	info-0	trufflehog	finished scanning	{"chunks": 224, "bytes": 580442, "verified_secrets": 0, "unverified_secrets": 0, "scan_duration": "1.016480834s", "trufflehog_version": "3.100.2", "verification_caching": {"Hits":0,"Misses":0,"HitsWasted":0,"AttemptsSaved":0,"VerificationTimeSpentMS":0}}

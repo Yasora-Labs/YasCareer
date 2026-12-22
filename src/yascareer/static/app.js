@@ -29,6 +29,16 @@ function setStatus(id, text, isError = false) {
   el.classList.toggle("text-err", isError);
 }
 
+// Escape untrusted values before they enter innerHTML templates.
+function esc(value) {
+  return String(value ?? "").replace(/[&<>"']/g, (c) => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+  })[c]);
+}
+function safeHref(url) {
+  return /^https?:\/\//i.test(String(url || "")) ? esc(url) : "#";
+}
+
 function applyThemeAndDir(theme, dir) {
   const html = document.documentElement;
   html.setAttribute("data-theme", theme);
@@ -292,7 +302,7 @@ async function loadJobs() {
           ? `Match ${Math.round(job.score)}%`
           : "Unscored";
       const dupBadge = job.duplicate_of_id
-        ? `<span class="pill">Duplicate of #${job.duplicate_of_id}</span>`
+        ? `<span class="pill">Duplicate of #${esc(job.duplicate_of_id)}</span>`
         : "";
 
       card.innerHTML = `
@@ -303,18 +313,18 @@ async function loadJobs() {
               <span></span>
               <span class="pill"></span>
               <span class="pill"></span>
-              <span class="pill">${salaryText}</span>
+              <span class="pill">${esc(salaryText)}</span>
               ${dupBadge}
             </div>
           </div>
-          <span class="pill"><span class="dot"></span>${scoreText}</span>
+          <span class="pill"><span class="dot"></span>${esc(scoreText)}</span>
         </div>
         <div class="job-actions">
           <button class="btn-secondary" data-action="details" type="button">Details &amp; score</button>
           <button class="btn-secondary" data-action="shortlist" type="button">${job.shortlisted ? "Shortlisted" : "Shortlist"}</button>
           <button class="btn-secondary" data-action="save" type="button">${job.saved ? "Saved" : "Save"}</button>
           <button class="btn-secondary" data-action="draft" type="button">Draft application</button>
-          <a class="btn-ghost" href="${job.canonical_url}" target="_blank" rel="noopener noreferrer">Open source</a>
+          <a class="btn-ghost" href="${safeHref(job.canonical_url)}" target="_blank" rel="noopener noreferrer">Open source</a>
         </div>
       `;
       card.querySelector(".job-title").textContent = job.title;
@@ -465,11 +475,11 @@ async function loadQueue() {
     row.innerHTML = `
       <div class="job-header">
         <div>
-          <h3 class="job-title">${item.job_type} #${item.id}</h3>
+          <h3 class="job-title">${esc(item.job_type)} #${esc(item.id)}</h3>
           <div class="job-meta">
-            <span class="pill">Status: ${item.status}</span>
-            <span>Attempts: ${item.attempts}/${item.max_attempts}</span>
-            <span>Progress: ${item.progress_current}/${item.progress_total}</span>
+            <span class="pill">Status: ${esc(item.status)}</span>
+            <span>Attempts: ${esc(item.attempts)}/${esc(item.max_attempts)}</span>
+            <span>Progress: ${esc(item.progress_current)}/${esc(item.progress_total)}</span>
           </div>
         </div>
         <div class="job-actions">
@@ -521,8 +531,8 @@ async function loadInterviews() {
         <div>
           <h3 class="job-title"></h3>
           <div class="job-meta">
-            <span class="pill">${iv.interview_type}</span>
-            <span class="pill">${iv.status}</span>
+            <span class="pill">${esc(iv.interview_type)}</span>
+            <span class="pill">${esc(iv.status)}</span>
             <span></span>
           </div>
         </div>
@@ -600,11 +610,11 @@ async function loadApplications() {
         <div>
           <h3 class="job-title"></h3>
           <div class="job-meta">
-            <span class="pill">Stage: ${app.stage}</span>
-            <span class="pill">${app.confirmation_receipt ? "Receipt: " + app.confirmation_receipt : "Unconfirmed draft"}</span>
+            <span class="pill">Stage: ${esc(app.stage)}</span>
+            <span class="pill">${app.confirmation_receipt ? "Receipt: " + esc(app.confirmation_receipt) : "Unconfirmed draft"}</span>
           </div>
         </div>
-        <a class="btn-ghost" href="/api/applications/${app.id}/export" target="_blank">Export Markdown</a>
+        <a class="btn-ghost" href="/api/applications/${encodeURIComponent(app.id)}/export" target="_blank">Export Markdown</a>
       </div>
       <div class="field">
         <span>Cover letter draft (factual)</span>

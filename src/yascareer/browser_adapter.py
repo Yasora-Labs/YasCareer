@@ -23,6 +23,7 @@ import httpx
 
 from yascareer.adapters import canonicalize_url
 from yascareer.db import redact_sensitive
+from yascareer.netguard import UnsafeTargetError, guarded_get
 
 ALLOWED_BROWSER_ENGINES = frozenset({"auto", "http", "obscura"})
 _ALLOWED_OBSCURA_DUMPS = frozenset({"html", "text", "markdown"})
@@ -93,8 +94,11 @@ class HttpAdapter:
 
     engine_name = "http"
 
-    def __init__(self, *, user_agent: str = _DEFAULT_USER_AGENT) -> None:
+    def __init__(
+        self, *, user_agent: str = _DEFAULT_USER_AGENT, allow_private_network: bool = False
+    ) -> None:
         self.user_agent = user_agent
+        self.allow_private_network = allow_private_network  # tests only: local fixtures
 
     async def fetch_page(self, url: str, *, timeout_s: float = 15.0) -> BrowserFetchResult:
         clean_url = canonicalize_url(url)
@@ -104,9 +108,10 @@ class HttpAdapter:
             async with httpx.AsyncClient(
                 timeout=bounded_timeout,
                 headers={"User-Agent": self.user_agent},
-                follow_redirects=True,
             ) as client:
-                resp = await client.get(clean_url)
+                resp = await guarded_get(
+                    client, clean_url, allow_private=self.allow_private_network
+                )
                 resp.raise_for_status()
                 elapsed_ms = (time.perf_counter() - t0) * 1000.0
                 return BrowserFetchResult(
@@ -116,6 +121,8 @@ class HttpAdapter:
                     status_code=resp.status_code,
                     elapsed_ms=round(elapsed_ms, 2),
                 )
+        except UnsafeTargetError as exc:
+            raise BrowserAdapterError(f"Blocked target: {exc}") from exc
         except httpx.TimeoutException as exc:
             raise BrowserTimeoutError(
                 f"HTTP fetch timed out after {bounded_timeout:.1f}s for {clean_url}"

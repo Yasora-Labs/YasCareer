@@ -61,4 +61,4 @@ YasCareer is a local Python server (FastAPI + SQLite) with an installable PWA fr
 - Applications are never sent by the app; it only tracks them after your explicit confirmation.
 - Reminders are in-app follow-up dates; no OS push notifications.
 - Local AI (Ollama) is optional and off by default.
-- Licence is proposed, not yet activated: see `docs/OPEN_SOURCE_READINESS.md`.
+- MIT licence; the owner confirms it before publication.
