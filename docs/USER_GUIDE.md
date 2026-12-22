@@ -5,3 +5,6 @@
 4. **Sources & Queue**: enable/disable feeds, validate, sync; pause/resume/cancel queued work.
 5. **Applications**: *Draft application* creates factual CV and cover-letter drafts; set stage, follow-up date, rejection/response notes; schedule interviews; paste emails to classify responses. Marking as sent requires typing `CONFIRM SEND`; nothing is ever sent by the app.
 6. **Settings & Backup**: theme, LTR/RTL, sync limit, browser engine; JSON/SQLite backup, JSON restore, CSV/JSON exports.
+7. **Reminders**: overdue/today/upcoming follow-ups and interviews; optionally enable browser notifications (shown once per day while the app is open; no background push when closed).
+8. **History**: expand *History* on an application card to see its timeline (drafts, stage changes, interviews, emails).
+9. **Restore** asks for confirmation with counts and saves a `pre-restore-*.json` safety copy next to the database first.

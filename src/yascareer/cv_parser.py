@@ -101,6 +101,13 @@ def extract_text_from_pdf(data: bytes, max_pages: int = 100) -> str:
     return "\n".join(pages).strip()
 
 
+_ROLE_WORDS = re.compile(
+    r"\b(engineer|developer|manager|designer|analyst|architect|scientist|consultant|"
+    r"administrator|specialist|lead|director)\b",
+    re.I,
+)
+
+
 def _detect_seniority(text_lower: str) -> str:
     if re.search(r"\b(principal|staff|distinguished)\b", text_lower):
         return "staff"
@@ -126,6 +133,12 @@ def parse_cv_text(raw_text: str) -> ParsedCV:
     for code, markers in LANGUAGE_MARKERS.items():
         if any(re.search(rf"\b{re.escape(m)}\b", lower) for m in markers):
             languages.append(code)
+    # Explicit "Languages: en, de" lines may use ISO codes instead of names.
+    for line in re.findall(r"(?im)^\s*languages?\s*[:\-]\s*(.+)$", cleaned):
+        for token in re.split(r"[,;/|]", line.lower()):
+            code = token.strip().split(" ")[0]
+            if code in LANGUAGE_MARKERS and code not in languages:
+                languages.append(code)
     if not languages and cleaned:
         # Only infer English if the CV text itself contains common English prose words
         if re.search(r"\b(experience|skills|education|work|engineer)\b", lower):
@@ -139,11 +152,11 @@ def parse_cv_text(raw_text: str) -> ParsedCV:
     seniority = _detect_seniority(lower)
     first_lines = [line.strip() for line in cleaned.splitlines() if line.strip()]
     headline = ""
-    for line in first_lines[:4]:
-        # Skip lines that look like email/phone/URL PII
+    for line in first_lines[:6]:
+        # The first line is usually the person's name: only accept role-like lines, skip PII.
         if "@" in line or re.search(r"\+?\d[\d\s\-()]{6,}", line):
             continue
-        if 4 <= len(line) <= 100:
+        if 4 <= len(line) <= 100 and _ROLE_WORDS.search(line) and ":" not in line:
             headline = line
             break
 

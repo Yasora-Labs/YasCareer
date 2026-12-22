@@ -2,9 +2,24 @@
 
 from __future__ import annotations
 
+from datetime import date, datetime
 from typing import Any
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
+
+
+def _iso_date(value: str | None) -> str | None:
+    if value in (None, ""):
+        return value
+    date.fromisoformat(value)  # ValueError becomes a 422
+    return value
+
+
+def _iso_datetime(value: str | None) -> str | None:
+    if value in (None, ""):
+        return value
+    datetime.fromisoformat(value.replace("Z", "+00:00"))
+    return value
 
 
 class ProfileUpdate(BaseModel):
@@ -72,6 +87,8 @@ class ApplicationUpdate(BaseModel):
     follow_up_date: str | None = None
     response_notes: str | None = None
 
+    _check_follow_up = field_validator("follow_up_date")(_iso_date)
+
 
 class ApplicationSubmitRequest(BaseModel):
     confirmed_by_user: bool = False
@@ -85,11 +102,15 @@ class InterviewCreate(BaseModel):
     location_or_link: str = ""
     notes: str = ""
 
+    _check_when = field_validator("scheduled_for")(_iso_datetime)
+
 
 class InterviewUpdate(BaseModel):
     status: str | None = None
     scheduled_for: str | None = None
     notes: str | None = None
+
+    _check_when = field_validator("scheduled_for")(_iso_datetime)
 
 
 class EmailImportRequest(BaseModel):

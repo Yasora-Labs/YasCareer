@@ -126,9 +126,7 @@ async def test_obscura_nonzero_exit_redacts_stderr() -> None:
     fake_proc = AsyncMock()
     fake_proc.pid = 999998
     fake_proc.returncode = 2
-    fake_proc.communicate = AsyncMock(
-        return_value=(b"", b"error for user@example.com on fetch")
-    )
+    fake_proc.communicate = AsyncMock(return_value=(b"", b"error for user@example.com on fetch"))
 
     with (
         patch("yascareer.browser_adapter.find_obscura_binary", return_value="/usr/bin/obscura"),

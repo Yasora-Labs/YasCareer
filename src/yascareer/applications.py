@@ -77,9 +77,7 @@ def build_factual_cover_letter(profile: dict[str, Any], job: dict[str, Any]) -> 
     )
 
 
-def create_application(
-    conn: sqlite3.Connection, job_id: int, notes: str = ""
-) -> dict[str, Any]:
+def create_application(conn: sqlite3.Connection, job_id: int, notes: str = "") -> dict[str, Any]:
     job_row = conn.execute("SELECT * FROM jobs WHERE id = ?", (job_id,)).fetchone()
     if job_row is None:
         raise KeyError(f"Job {job_id} not found")

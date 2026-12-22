@@ -13,8 +13,24 @@ const state = {
   deferredInstallPrompt: null,
 };
 
+function setApiReachable(ok) {
+  const b = document.getElementById("apiBanner");
+  if (b) b.hidden = ok;
+}
+
 async function api(path, options = {}) {
-  const res = await fetch(path, options);
+  let res;
+  try {
+    res = await fetch(path, options);
+  } catch (err) {
+    setApiReachable(false);
+    throw new Error("Local server unreachable");
+  }
+  if (res.status === 503) {
+    setApiReachable(false);
+    throw new Error("Local server unreachable");
+  }
+  setApiReachable(true);
   if (!res.ok) {
     const err = await res.json().catch(() => ({ detail: res.statusText }));
     throw new Error(err.detail || "Request failed");
@@ -144,7 +160,13 @@ function initPwa() {
 
   if (installBtn) {
     installBtn.addEventListener("click", async () => {
-      if (!state.deferredInstallPrompt) return;
+      if (!state.deferredInstallPrompt) {
+        setStatus(
+          "pwaStatus",
+          "Use your browser menu: Install app / Add to Home Screen."
+        );
+        return;
+      }
       state.deferredInstallPrompt.prompt();
       await state.deferredInstallPrompt.userChoice.catch(() => null);
       state.deferredInstallPrompt = null;
@@ -193,7 +215,16 @@ function updateOnboardingVisibility(stats) {
 }
 
 async function refreshStats() {
-  const s = await api("/api/stats");
+  let s;
+  try {
+    s = await api("/api/stats");
+  } catch (err) {
+    for (const id of ["statActive", "statShortlisted", "statDuplicates", "statApps"]) {
+      document.getElementById(id).textContent = "–";
+    }
+    throw err;
+  }
+  state.stats = s;
   document.getElementById("statActive").textContent = s.active_jobs;
   document.getElementById("statShortlisted").textContent = s.shortlisted_jobs;
   document.getElementById("statDuplicates").textContent = s.duplicate_jobs;
@@ -283,9 +314,13 @@ async function loadJobs() {
     list.innerHTML = "";
 
     if (!jobs.length) {
+      const filtered = Boolean(q || wm || country || shortlisted || includeDup);
+      const total = state.stats?.total_jobs || 0;
       setStatus(
         "jobsStatus",
-        "No matching jobs in local database yet. Load synthetic demo or sync an authorized feed."
+        filtered && total > 0
+          ? `No jobs match the current filters (${total} jobs are stored). Clear the filters to see them.`
+          : "No jobs in the local database yet. Load the synthetic demo or sync an authorized feed."
       );
       return;
     }
@@ -618,7 +653,7 @@ async function loadApplications() {
       </div>
       <div class="field">
         <span>Cover letter draft (factual)</span>
-        <textarea rows="3" readonly></textarea>
+        <textarea rows="3" readonly aria-label="Cover letter draft (factual)"></textarea>
       </div>
       <div class="row-fields">
         <label class="field">
@@ -640,8 +675,16 @@ async function loadApplications() {
         <button class="btn-secondary" data-action="save-tracking" type="button">Save tracking</button>
         ${app.confirmed_by_user ? "" : '<input data-field="phrase" type="text" placeholder="Type CONFIRM SEND" aria-label="Confirmation phrase" /><button class="btn-primary" data-action="confirm" type="button">Confirm &amp; mark sent</button>'}
       </div>
+      <details class="history">
+        <summary>History</summary>
+        <ol class="history-list"></ol>
+      </details>
       <div class="status-line" aria-live="polite"></div>
     `;
+    const histDetails = card.querySelector("details.history");
+    histDetails.addEventListener("toggle", () => {
+      if (histDetails.open) loadHistory(app.id, histDetails.querySelector("ol"));
+    });
     card.querySelector(".job-title").textContent = `${app.job_title} — ${app.job_company}`;
     card.querySelector("textarea").value = app.cover_letter_draft || "";
     card.querySelector('[data-field="follow_up_date"]').value = app.follow_up_date || "";
@@ -709,13 +752,91 @@ function switchView(view) {
     profile: "Profile & CV",
     sources: "Sources & Queue",
     applications: "Applications",
+    reminders: "Reminders",
     settings: "Settings & Backup",
   };
+  if (view === "reminders") loadReminders();
   document.getElementById("pageTitle").textContent = titles[view] || "YasCareer";
+}
+
+
+async function loadHistory(appId, list) {
+  list.textContent = "";
+  try {
+    const events = await api(`/api/history?application_id=${encodeURIComponent(appId)}`);
+    if (!events.length) {
+      const li = document.createElement("li");
+      li.textContent = "No history yet.";
+      list.appendChild(li);
+    }
+    for (const ev of events) {
+      const li = document.createElement("li");
+      li.textContent = `${ev.created_at.replace("T", " ").slice(0, 16)} · ${ev.message}`;
+      list.appendChild(li);
+    }
+  } catch (err) {
+    list.textContent = `History unavailable: ${err.message}`;
+  }
+}
+
+async function loadReminders() {
+  const list = document.getElementById("remindersList");
+  if (!list) return;
+  list.textContent = "";
+  try {
+    const items = await api("/api/reminders");
+    setStatus("remindersStatus", items.length ? "" : "Nothing due in the next 14 days.");
+    for (const it of items) {
+      const card = document.createElement("div");
+      card.className = "job-card glass-surface";
+      const title = document.createElement("h3");
+      title.className = "job-title";
+      title.textContent = it.title;
+      const meta = document.createElement("div");
+      meta.className = "job-meta";
+      const pill = document.createElement("span");
+      pill.className = `pill reminder-${it.status}`;
+      pill.textContent = it.status === "overdue" ? "Overdue" : it.status === "today" ? "Today" : "Upcoming";
+      const due = document.createElement("span");
+      due.textContent = it.due.replace("T", " ").slice(0, 16);
+      meta.append(pill, due);
+      card.append(title, meta);
+      list.appendChild(card);
+    }
+    maybeNotify(items);
+  } catch (err) {
+    setStatus("remindersStatus", `Reminders unavailable: ${err.message}`, true);
+  }
+}
+
+function maybeNotify(items) {
+  if (!("Notification" in window) || Notification.permission !== "granted") return;
+  const urgent = items.filter((i) => i.status !== "upcoming");
+  const today = new Date().toISOString().slice(0, 10);
+  if (!urgent.length || localStorage.getItem("yc-notified") === today) return;
+  localStorage.setItem("yc-notified", today);
+  new Notification("YasCareer reminders", { body: `${urgent.length} item(s) due or overdue.` });
+}
+
+function initNotifyButton() {
+  const btn = document.getElementById("notifyBtn");
+  if (!btn) return;
+  if (!("Notification" in window)) {
+    btn.disabled = true;
+    btn.textContent = "Notifications not supported in this browser";
+    return;
+  }
+  btn.addEventListener("click", async () => {
+    const result = await Notification.requestPermission();
+    btn.textContent =
+      result === "granted" ? "Desktop notifications enabled" : "Notifications blocked by browser";
+    if (result === "granted") loadReminders();
+  });
 }
 
 document.addEventListener("DOMContentLoaded", async () => {
   updateOfflineBanner();
+  initNotifyButton();
   initPwa();
   window.addEventListener("online", updateOfflineBanner);
   window.addEventListener("offline", updateOfflineBanner);
@@ -949,6 +1070,20 @@ document.addEventListener("DOMContentLoaded", async () => {
     try {
       const text = await fileInput.files[0].text();
       const payload = JSON.parse(text);
+      const preview = await api("/api/restore/json?dry_run=true", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const fmt = (c) => `${c.jobs} jobs, ${c.applications} applications, ${c.interviews} interviews`;
+      if (
+        !window.confirm(
+          `Restore will REPLACE your current data (${fmt(preview.current)}) with the backup (${fmt(preview.backup)}).\n\nA safety copy of the current data is saved automatically first. Continue?`
+        )
+      ) {
+        setStatus("backupStatus", "Restore cancelled. Nothing was changed.");
+        return;
+      }
       const counts = await api("/api/restore/json", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -956,7 +1091,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       });
       setStatus(
         "backupStatus",
-        `Restored ${counts.jobs || 0} jobs and ${counts.applications || 0} applications.`
+        `Restored ${counts.jobs || 0} jobs and ${counts.applications || 0} applications. Safety copy: ${counts.pre_restore_backup}`
       );
       await Promise.all([
         loadSettings(),
@@ -973,9 +1108,10 @@ document.addEventListener("DOMContentLoaded", async () => {
     }
   });
 
-  await loadSettings();
-  await loadProfile();
-  await Promise.all([
+  // allSettled: one failing endpoint (or an unreachable server) must not leave the page
+  // looking like an empty database; api() raises the banner and stats show "–".
+  await Promise.allSettled([loadSettings(), loadProfile()]);
+  const results = await Promise.allSettled([
     refreshStats(),
     loadSources(),
     loadQueue(),
@@ -983,4 +1119,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     loadApplications(),
     loadInterviews(),
   ]);
+  if (results.some((r) => r.status === "rejected")) {
+    setStatus("jobsStatus", "Data unavailable: the local server could not be reached.", true);
+  }
 });

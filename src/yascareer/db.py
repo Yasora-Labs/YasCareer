@@ -68,8 +68,7 @@ def run_migrations(conn: sqlite3.Connection) -> list[str]:
         "(version TEXT PRIMARY KEY, applied_at TEXT NOT NULL);"
     )
     applied = {
-        row["version"]
-        for row in conn.execute("SELECT version FROM schema_migrations").fetchall()
+        row["version"] for row in conn.execute("SELECT version FROM schema_migrations").fetchall()
     }
     newly_applied: list[str] = []
     for path in sorted(MIGRATIONS_DIR.glob("*.sql")):

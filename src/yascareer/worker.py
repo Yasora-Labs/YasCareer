@@ -198,9 +198,7 @@ class QueueWorker:
         self, weights: dict[str, float] | None = None, queue_id: int | None = None
     ) -> int:
         profile = get_profile(self.conn)
-        rows = self.conn.execute(
-            "SELECT * FROM jobs WHERE posting_status = 'active'"
-        ).fetchall()
+        rows = self.conn.execute("SELECT * FROM jobs WHERE posting_status = 'active'").fetchall()
         total = len(rows)
         with self.conn:
             for idx, r in enumerate(rows, start=1):
