@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="en" dir="ltr" data-theme="dark">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>YasCareer — Discover, Match, Apply</title>
+    <link rel="stylesheet" href="/static/styles.css" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <aside class="sidebar glass-surface" aria-label="Primary navigation">
+        <div class="brand">
+          <svg class="jasmine-mark" viewBox="0 0 28 28" width="24" height="24" fill="none" aria-hidden="true">
+            <path d="M14 3c1.8 3.2 1.8 6.4 0 9.6-1.8-3.2-1.8-6.4 0-9.6Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>
+            <path d="M25 14c-3.2 1.8-6.4 1.8-9.6 0 3.2-1.8 6.4-1.8 9.6 0Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>
+            <path d="M14 25c-1.8-3.2-1.8-6.4 0-9.6 1.8 3.2 1.8 6.4 0 9.6Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>
+            <path d="M3 14c3.2-1.8 6.4-1.8 9.6 0-3.2 1.8-6.4 1.8-9.6 0Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>
+            <circle cx="14" cy="14" r="2.2" fill="currentColor"/>
+          </svg>
+          <div>
+            <div class="brand-name">YasCareer</div>
+            <div class="brand-sub">Yasora Labs · Local</div>
+          </div>
+        </div>
+
+        <nav class="nav-list">
+          <button class="nav-item active" data-view="discover" type="button">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+            <span>Discover</span>
+          </button>
+          <button class="nav-item" data-view="profile" type="button">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="12" cy="8" r="4"/><path d="M4 20c1.6-3.5 4.4-5 8-5s6.4 1.5 8 5"/></svg>
+            <span>Profile &amp; CV</span>
+          </button>
+          <button class="nav-item" data-view="sources" type="button">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="4" width="18" height="6" rx="1.5"/><rect x="3" y="14" width="18" height="6" rx="1.5"/></svg>
+            <span>Sources &amp; Queue</span>
+          </button>
+          <button class="nav-item" data-view="applications" type="button">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M7 3h7l5 5v13a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1Z"/><path d="M14 3v5h5"/></svg>
+            <span>Applications</span>
+          </button>
+        </nav>
+
+        <div class="sidebar-footer">
+          <button id="themeToggle" class="btn-ghost" type="button" aria-label="Toggle color theme">Theme: Dark</button>
+          <button id="dirToggle" class="btn-ghost" type="button" aria-label="Toggle text direction">Dir: LTR</button>
+        </div>
+      </aside>
+
+      <main class="main-content">
+        <header class="topbar">
+          <div>
+            <h1 id="pageTitle">Discover</h1>
+            <p class="subtitle">Local-first job search on 127.0.0.1</p>
+          </div>
+          <div class="topbar-actions">
+            <button id="syncDefaultBtn" class="btn-primary" type="button">Sync authorized feed</button>
+          </div>
+        </header>
+
+        <section class="stats-grid" aria-label="Database counts">
+          <div class="stat-card glass-surface">
+            <div class="stat-label">Active jobs</div>
+            <div class="stat-value" id="statActive">0</div>
+          </div>
+          <div class="stat-card glass-surface">
+            <div class="stat-label">Shortlisted</div>
+            <div class="stat-value" id="statShortlisted">0</div>
+          </div>
+          <div class="stat-card glass-surface">
+            <div class="stat-label">Duplicates hidden</div>
+            <div class="stat-value" id="statDuplicates">0</div>
+          </div>
+          <div class="stat-card glass-surface">
+            <div class="stat-label">Applications</div>
+            <div class="stat-value" id="statApps">0</div>
+          </div>
+        </section>
+
+        <!-- Discover view -->
+        <section id="view-discover" class="view-panel active">
+          <form id="searchForm" class="filter-bar glass-surface">
+            <input id="searchQuery" type="search" placeholder="Search title, company, or skill" aria-label="Search jobs" />
+            <select id="filterWorkModel" aria-label="Work model">
+              <option value="">All work models</option>
+              <option value="remote">Remote</option>
+              <option value="hybrid">Hybrid</option>
+              <option value="onsite">On-site</option>
+            </select>
+            <input id="filterCountry" type="text" placeholder="Country (e.g. DE)" aria-label="Country code" maxlength="10" />
+            <label class="checkbox-label">
+              <input id="filterShortlist" type="checkbox" />
+              <span>Shortlisted</span>
+            </label>
+            <label class="checkbox-label">
+              <input id="filterDuplicates" type="checkbox" />
+              <span>Show duplicates</span>
+            </label>
+            <button class="btn-secondary" type="submit">Filter</button>
+          </form>
+
+          <div id="jobsStatus" class="status-line" role="status"></div>
+          <div id="jobsList" class="cards-stack"></div>
+        </section>
+
+        <!-- Profile & CV view -->
+        <section id="view-profile" class="view-panel">
+          <div class="two-col">
+            <form id="cvUploadForm" class="panel glass-surface">
+              <h2>Import local CV</h2>
+              <p class="muted">Extracts only skills, languages, and roles present in your file. Nothing is sent externally.</p>
+              <label class="field">
+                <span>CV file (PDF or plain text)</span>
+                <input id="cvFileInput" type="file" accept=".pdf,.txt,.md" />
+              </label>
+              <label class="field">
+                <span>Or paste CV text</span>
+                <textarea id="cvTextInput" rows="6" placeholder="Paste factual CV text here"></textarea>
+              </label>
+              <button class="btn-primary" type="submit">Parse into profile</button>
+              <div id="cvImportStatus" class="status-line"></div>
+            </form>
+
+            <form id="profileForm" class="panel glass-surface">
+              <h2>Candidate profile</h2>
+              <label class="field">
+                <span>Display name</span>
+                <input id="profName" type="text" />
+              </label>
+              <label class="field">
+                <span>Headline</span>
+                <input id="profHeadline" type="text" />
+              </label>
+              <label class="field">
+                <span>Skills (comma-separated)</span>
+                <input id="profSkills" type="text" />
+              </label>
+              <label class="field">
+                <span>Languages (comma-separated codes, e.g. en, de)</span>
+                <input id="profLanguages" type="text" />
+              </label>
+              <div class="row-fields">
+                <label class="field">
+                  <span>Work model rule</span>
+                  <select id="profRemoteRule">
+                    <option value="remote_only">Remote only</option>
+                    <option value="hybrid_ok">Hybrid ok</option>
+                    <option value="onsite_ok">On-site ok</option>
+                    <option value="any">Any</option>
+                  </select>
+                </label>
+                <label class="field">
+                  <span>Country</span>
+                  <input id="profCountry" type="text" maxlength="10" />
+                </label>
+              </div>
+              <div class="row-fields">
+                <label class="field">
+                  <span>Max travel (%)</span>
+                  <input id="profTravel" type="number" min="0" max="100" />
+                </label>
+                <label class="field">
+                  <span>Min salary (EUR)</span>
+                  <input id="profSalary" type="number" min="0" step="1000" />
+                </label>
+              </div>
+              <button class="btn-primary" type="submit">Save profile</button>
+              <div id="profileSaveStatus" class="status-line"></div>
+            </form>
+          </div>
+        </section>
+
+        <!-- Sources & Queue view -->
+        <section id="view-sources" class="view-panel">
+          <div class="panel glass-surface">
+            <h2>Authorized job sources</h2>
+            <div id="sourcesList" class="cards-stack"></div>
+          </div>
+          <div id="queuePanel" class="panel glass-surface">
+            <h2>Background worker queue</h2>
+            <p class="muted">Queue controls and worker status appear here.</p>
+            <div id="queueList" class="cards-stack"></div>
+          </div>
+        </section>
+
+        <!-- Applications view -->
+        <section id="view-applications" class="view-panel">
+          <div class="panel glass-surface">
+            <h2>Applications &amp; confirmation gate</h2>
+            <p class="muted">Drafts remain local until you explicitly confirm submission.</p>
+            <div id="applicationsList" class="cards-stack"></div>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <script src="/static/app.js" defer></script>
+  </body>
+</html>

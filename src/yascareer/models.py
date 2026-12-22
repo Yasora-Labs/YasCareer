@@ -1,0 +1,76 @@
+"""Pydantic request and response schemas for YasCareer."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from pydantic import BaseModel, Field
+
+
+class ProfileUpdate(BaseModel):
+    display_name: str | None = None
+    headline: str | None = None
+    summary: str | None = None
+    skills: list[str] | None = None
+    languages: list[str] | None = None
+    target_roles: list[str] | None = None
+    seniority: str | None = None
+    remote_rule: str | None = None
+    max_travel_percent: int | None = None
+    country: str | None = None
+    salary_min: int | None = None
+    salary_currency: str | None = None
+    exclusions: list[str] | None = None
+
+
+class SearchProfileCreate(BaseModel):
+    name: str
+    preset_key: str | None = None
+    query: str = ""
+    country: str = "DE"
+    remote_only: bool = True
+    no_travel: bool = True
+    languages: list[str] = Field(default_factory=lambda: ["en"])
+    min_salary: int | None = None
+    weights: dict[str, float] | None = None
+
+
+class SourceCreate(BaseModel):
+    name: str
+    adapter_type: str
+    config: dict[str, Any] = Field(default_factory=dict)
+    rate_limit_seconds: float = 2.0
+    enabled: bool = True
+
+
+class ApplicationCreate(BaseModel):
+    job_id: int
+    notes: str = ""
+
+
+class ApplicationUpdate(BaseModel):
+    stage: str | None = None
+    cv_draft: str | None = None
+    cover_letter_draft: str | None = None
+    notes: str | None = None
+
+
+class ApplicationSubmitRequest(BaseModel):
+    confirmed_by_user: bool = False
+    confirmation_phrase: str = ""
+
+
+class InterviewCreate(BaseModel):
+    application_id: int
+    scheduled_for: str
+    interview_type: str = "screening"
+    location_or_link: str = ""
+    notes: str = ""
+
+
+class EmailImportRequest(BaseModel):
+    application_id: int | None = None
+    subject: str
+    sender: str = ""
+    body: str
+    received_at: str | None = None

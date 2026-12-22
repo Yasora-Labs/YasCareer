@@ -1,0 +1,354 @@
+"""SQLite repository functions for profiles, jobs, sources, queue, and applications."""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+from typing import Any
+
+from yascareer.adapters import NormalizedJob
+from yascareer.db import redact_sensitive, utc_now
+
+
+def _loads(raw: str | None, default: Any) -> Any:
+    if not raw:
+        return default
+    try:
+        return json.loads(raw)
+    except ValueError:
+        return default
+
+
+def record_event(
+    conn: sqlite3.Connection,
+    entity_type: str,
+    entity_id: int | None,
+    event_type: str,
+    message: str,
+    metadata: dict[str, Any] | None = None,
+) -> None:
+    conn.execute(
+        """
+        INSERT INTO events (entity_type, entity_id, event_type, message, metadata_json, created_at)
+        VALUES (?, ?, ?, ?, ?, ?)
+        """,
+        (
+            entity_type,
+            entity_id,
+            event_type,
+            redact_sensitive(message),
+            json.dumps(metadata or {}),
+            utc_now(),
+        ),
+    )
+
+
+def get_profile(conn: sqlite3.Connection) -> dict[str, Any]:
+    row = conn.execute("SELECT * FROM profiles ORDER BY id ASC LIMIT 1").fetchone()
+    if row is None:
+        raise RuntimeError("Default profile missing")
+    return {
+        "id": row["id"],
+        "display_name": row["display_name"],
+        "headline": row["headline"],
+        "summary": row["summary"],
+        "skills": _loads(row["skills_json"], []),
+        "languages": _loads(row["languages_json"], []),
+        "target_roles": _loads(row["target_roles_json"], []),
+        "seniority": row["seniority"],
+        "remote_rule": row["remote_rule"],
+        "max_travel_percent": row["max_travel_percent"],
+        "country": row["country"],
+        "salary_min": row["salary_min"],
+        "salary_currency": row["salary_currency"],
+        "exclusions": _loads(row["exclusions_json"], []),
+        "has_cv_text": bool(row["raw_cv_text"]),
+        "updated_at": row["updated_at"],
+    }
+
+
+def update_profile(
+    conn: sqlite3.Connection, updates: dict[str, Any], raw_cv_text: str | None = None
+) -> dict[str, Any]:
+    current = conn.execute("SELECT * FROM profiles ORDER BY id ASC LIMIT 1").fetchone()
+    if current is None:
+        raise RuntimeError("Default profile missing")
+    pid = current["id"]
+    mapping: dict[str, Any] = {}
+    scalar_fields = (
+        "display_name",
+        "headline",
+        "summary",
+        "seniority",
+        "remote_rule",
+        "max_travel_percent",
+        "country",
+        "salary_min",
+        "salary_currency",
+    )
+    for field in scalar_fields:
+        if field in updates and updates[field] is not None:
+            mapping[field] = updates[field]
+    json_fields = {
+        "skills": "skills_json",
+        "languages": "languages_json",
+        "target_roles": "target_roles_json",
+        "exclusions": "exclusions_json",
+    }
+    for key, col in json_fields.items():
+        if key in updates and updates[key] is not None:
+            mapping[col] = json.dumps(updates[key])
+    if raw_cv_text is not None:
+        mapping["raw_cv_text"] = raw_cv_text
+    mapping["updated_at"] = utc_now()
+
+    set_clause = ", ".join(f"{col} = ?" for col in mapping)
+    values = list(mapping.values()) + [pid]
+    with conn:
+        conn.execute(f"UPDATE profiles SET {set_clause} WHERE id = ?", values)
+        record_event(conn, "profile", pid, "profile_updated", "Candidate profile updated")
+    return get_profile(conn)
+
+
+def list_search_profiles(conn: sqlite3.Connection) -> list[dict[str, Any]]:
+    rows = conn.execute("SELECT * FROM search_profiles ORDER BY id ASC").fetchall()
+    return [
+        {
+            "id": r["id"],
+            "name": r["name"],
+            "preset_key": r["preset_key"],
+            "query": r["query"],
+            "country": r["country"],
+            "remote_only": bool(r["remote_only"]),
+            "no_travel": bool(r["no_travel"]),
+            "languages": _loads(r["languages_json"], []),
+            "min_salary": r["min_salary"],
+            "weights": _loads(r["weights_json"], {}),
+            "active": bool(r["active"]),
+            "updated_at": r["updated_at"],
+        }
+        for r in rows
+    ]
+
+
+def upsert_jobs(
+    conn: sqlite3.Connection,
+    source_id: int | None,
+    jobs: list[NormalizedJob],
+) -> dict[str, int]:
+    """Insert or update jobs, marking cross-source duplicates via dedupe_key."""
+    now = utc_now()
+    inserted = 0
+    updated = 0
+    duplicates = 0
+    with conn:
+        for job in jobs:
+            existing_url = conn.execute(
+                "SELECT id FROM jobs WHERE canonical_url = ?",
+                (job.canonical_url,),
+            ).fetchone()
+            if existing_url:
+                conn.execute(
+                    """
+                    UPDATE jobs
+                    SET title = ?, company = ?, location = ?, country = ?, work_model = ?,
+                        travel_required = COALESCE(?, travel_required),
+                        languages_json = ?, description = ?, requirements_json = ?,
+                        last_seen_at = ?, posting_status = 'active'
+                    WHERE id = ?
+                    """,
+                    (
+                        job.title,
+                        job.company,
+                        job.location,
+                        job.country,
+                        job.work_model,
+                        job.travel_required,
+                        json.dumps(job.languages),
+                        job.description,
+                        json.dumps(job.requirements),
+                        now,
+                        existing_url["id"],
+                    ),
+                )
+                updated += 1
+                continue
+
+            dup_row = conn.execute(
+                "SELECT id FROM jobs WHERE dedupe_key = ? AND duplicate_of_id IS NULL "
+                "ORDER BY id ASC LIMIT 1",
+                (job.dedupe_key,),
+            ).fetchone()
+            dup_of = dup_row["id"] if dup_row else None
+            if dup_of is not None:
+                duplicates += 1
+
+            conn.execute(
+                """
+                INSERT INTO jobs (
+                    source_id, external_id, canonical_url, dedupe_key, duplicate_of_id,
+                    title, company, location, country, work_model, travel_required,
+                    languages_json, seniority, salary_min, salary_max, salary_currency,
+                    description, requirements_json, posting_status,
+                    discovered_at, last_seen_at, posted_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?)
+                """,
+                (
+                    source_id,
+                    job.external_id,
+                    job.canonical_url,
+                    job.dedupe_key,
+                    dup_of,
+                    job.title,
+                    job.company,
+                    job.location,
+                    job.country,
+                    job.work_model,
+                    job.travel_required,
+                    json.dumps(job.languages),
+                    job.seniority,
+                    job.salary_min,
+                    job.salary_max,
+                    job.salary_currency,
+                    job.description,
+                    json.dumps(job.requirements),
+                    now,
+                    now,
+                    job.posted_at,
+                ),
+            )
+            inserted += 1
+    return {"inserted": inserted, "updated": updated, "duplicates": duplicates}
+
+
+def _row_to_job(row: sqlite3.Row) -> dict[str, Any]:
+    return {
+        "id": row["id"],
+        "source_id": row["source_id"],
+        "source_name": row["source_name"] if "source_name" in row.keys() else None,
+        "external_id": row["external_id"],
+        "canonical_url": row["canonical_url"],
+        "dedupe_key": row["dedupe_key"],
+        "duplicate_of_id": row["duplicate_of_id"],
+        "title": row["title"],
+        "company": row["company"],
+        "location": row["location"],
+        "country": row["country"],
+        "work_model": row["work_model"],
+        "travel_required": row["travel_required"],
+        "languages": _loads(row["languages_json"], []),
+        "seniority": row["seniority"],
+        "salary_min": row["salary_min"],
+        "salary_max": row["salary_max"],
+        "salary_currency": row["salary_currency"],
+        "description": row["description"],
+        "requirements": _loads(row["requirements_json"], []),
+        "posting_status": row["posting_status"],
+        "discovered_at": row["discovered_at"],
+        "last_seen_at": row["last_seen_at"],
+        "posted_at": row["posted_at"],
+        "score": row["score"],
+        "score_breakdown": _loads(row["score_breakdown_json"], None),
+        "saved": bool(row["saved"]),
+        "shortlisted": bool(row["shortlisted"]),
+    }
+
+
+def search_jobs(
+    conn: sqlite3.Connection,
+    *,
+    query: str = "",
+    work_model: str = "",
+    country: str = "",
+    status: str = "active",
+    include_duplicates: bool = False,
+    saved_only: bool = False,
+    shortlisted_only: bool = False,
+    limit: int = 50,
+    offset: int = 0,
+) -> list[dict[str, Any]]:
+    clauses: list[str] = []
+    params: list[Any] = []
+
+    if status:
+        clauses.append("j.posting_status = ?")
+        params.append(status)
+    if not include_duplicates:
+        clauses.append("j.duplicate_of_id IS NULL")
+    if work_model:
+        clauses.append("j.work_model = ?")
+        params.append(work_model)
+    if country:
+        clauses.append("(UPPER(j.country) = UPPER(?) OR j.country = 'GLOBAL')")
+        params.append(country)
+    if saved_only:
+        clauses.append("j.saved = 1")
+    if shortlisted_only:
+        clauses.append("j.shortlisted = 1")
+    if query.strip():
+        like = f"%{query.strip()}%"
+        clauses.append(
+            "(j.title LIKE ? OR j.company LIKE ? OR j.description LIKE ? OR j.location LIKE ?)"
+        )
+        params.extend([like, like, like, like])
+
+    where = ("WHERE " + " AND ".join(clauses)) if clauses else ""
+    sql = f"""
+        SELECT j.*, s.name AS source_name
+        FROM jobs j
+        LEFT JOIN sources s ON s.id = j.source_id
+        {where}
+        ORDER BY COALESCE(j.score, -1) DESC, j.discovered_at DESC, j.id DESC
+        LIMIT ? OFFSET ?
+    """
+    params.extend([limit, offset])
+    rows = conn.execute(sql, params).fetchall()
+    return [_row_to_job(r) for r in rows]
+
+
+def get_dashboard_stats(conn: sqlite3.Connection) -> dict[str, int]:
+    """Return real SQLite counts for the dashboard. Never fabricated."""
+    total_jobs = conn.execute(
+        "SELECT COUNT(*) FROM jobs WHERE duplicate_of_id IS NULL"
+    ).fetchone()[0]
+    active_jobs = conn.execute(
+        "SELECT COUNT(*) FROM jobs WHERE posting_status = 'active' AND duplicate_of_id IS NULL"
+    ).fetchone()[0]
+    duplicate_jobs = conn.execute(
+        "SELECT COUNT(*) FROM jobs WHERE duplicate_of_id IS NOT NULL"
+    ).fetchone()[0]
+    saved_jobs = conn.execute("SELECT COUNT(*) FROM jobs WHERE saved = 1").fetchone()[0]
+    shortlisted_jobs = conn.execute("SELECT COUNT(*) FROM jobs WHERE shortlisted = 1").fetchone()[0]
+    applications_total = conn.execute("SELECT COUNT(*) FROM applications").fetchone()[0]
+    pending_queue = conn.execute(
+        "SELECT COUNT(*) FROM queue_jobs WHERE status IN ('pending', 'running')"
+    ).fetchone()[0]
+    sources_enabled = conn.execute("SELECT COUNT(*) FROM sources WHERE enabled = 1").fetchone()[0]
+    return {
+        "total_jobs": total_jobs,
+        "active_jobs": active_jobs,
+        "duplicate_jobs": duplicate_jobs,
+        "saved_jobs": saved_jobs,
+        "shortlisted_jobs": shortlisted_jobs,
+        "applications_total": applications_total,
+        "pending_queue": pending_queue,
+        "sources_enabled": sources_enabled,
+    }
+
+
+def list_sources(conn: sqlite3.Connection) -> list[dict[str, Any]]:
+    rows = conn.execute("SELECT * FROM sources ORDER BY id ASC").fetchall()
+    return [
+        {
+            "id": r["id"],
+            "name": r["name"],
+            "adapter_type": r["adapter_type"],
+            "config": _loads(r["config_json"], {}),
+            "rate_limit_seconds": r["rate_limit_seconds"],
+            "enabled": bool(r["enabled"]),
+            "last_run_at": r["last_run_at"],
+            "last_status": r["last_status"],
+            "last_error": r["last_error"],
+        }
+        for r in rows
+    ]
