@@ -9,6 +9,8 @@ const state = {
     onboarding_dismissed: false,
   },
   profile: null,
+  swRegistered: false,
+  deferredInstallPrompt: null,
 };
 
 async function api(path, options = {}) {
@@ -31,6 +33,10 @@ function applyThemeAndDir(theme, dir) {
   const html = document.documentElement;
   html.setAttribute("data-theme", theme);
   html.setAttribute("dir", dir);
+  const themeMeta = document.querySelector('meta[name="theme-color"]');
+  if (themeMeta) {
+    themeMeta.setAttribute("content", theme === "dark" ? "#111214" : "#f5f4ef");
+  }
   const themeBtn = document.getElementById("themeToggle");
   const dirBtn = document.getElementById("dirToggle");
   if (themeBtn) themeBtn.textContent = `Theme: ${theme === "dark" ? "Dark" : "Light"}`;
@@ -79,10 +85,73 @@ async function loadSettings() {
   }
 }
 
+function updatePwaStatus() {
+  const el = document.getElementById("pwaStatus");
+  if (!el) return;
+  const isStandalone =
+    window.matchMedia?.("(display-mode: standalone)").matches ||
+    window.navigator.standalone === true;
+  if (navigator.onLine === false) {
+    el.textContent = "Offline · Local shell";
+  } else if (isStandalone) {
+    el.textContent = "App mode · Standalone";
+  } else if (state.swRegistered) {
+    el.textContent = "PWA ready · SW active";
+  } else if (!("serviceWorker" in navigator)) {
+    el.textContent = "Browser mode · No SW";
+  } else {
+    el.textContent = "Localhost ready";
+  }
+}
+
+function initPwa() {
+  const installBtn = document.getElementById("installAppBtn");
+  window.addEventListener("beforeinstallprompt", (event) => {
+    event.preventDefault();
+    state.deferredInstallPrompt = event;
+    if (installBtn) {
+      installBtn.hidden = false;
+    }
+  });
+
+  if (installBtn) {
+    installBtn.addEventListener("click", async () => {
+      if (!state.deferredInstallPrompt) return;
+      state.deferredInstallPrompt.prompt();
+      await state.deferredInstallPrompt.userChoice.catch(() => null);
+      state.deferredInstallPrompt = null;
+      installBtn.hidden = true;
+      updatePwaStatus();
+    });
+  }
+
+  window.addEventListener("appinstalled", () => {
+    state.deferredInstallPrompt = null;
+    if (installBtn) installBtn.hidden = true;
+    updatePwaStatus();
+  });
+
+  if ("serviceWorker" in navigator) {
+    navigator.serviceWorker
+      .register("/sw.js", { scope: "/" })
+      .then(() => {
+        state.swRegistered = true;
+        updatePwaStatus();
+      })
+      .catch(() => {
+        state.swRegistered = false;
+        updatePwaStatus();
+      });
+  } else {
+    updatePwaStatus();
+  }
+}
+
 function updateOfflineBanner() {
   const banner = document.getElementById("offlineBanner");
   if (!banner) return;
   banner.hidden = navigator.onLine !== false;
+  updatePwaStatus();
 }
 
 function updateOnboardingVisibility(stats) {
@@ -619,6 +688,7 @@ function switchView(view) {
 
 document.addEventListener("DOMContentLoaded", async () => {
   updateOfflineBanner();
+  initPwa();
   window.addEventListener("online", updateOfflineBanner);
   window.addEventListener("offline", updateOfflineBanner);
 

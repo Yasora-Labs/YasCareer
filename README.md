@@ -4,7 +4,7 @@ Discover. Match. Apply.
 
 An independent, open-source, local-first job discovery, explainable matching, and application workspace from Yasora Labs.
 
-**Status:** MVP implemented (M0–M4). Localhost-only (`127.0.0.1:8780`), SQLite-backed, zero paid APIs required.
+**Status:** MVP + PWA support implemented (M0–M5 + PWA). Localhost-only (`127.0.0.1:8780`), SQLite-backed, zero paid APIs required.
 
 ## Quick Start
 
@@ -29,7 +29,7 @@ uv run python -m yascareer.demo
 - **Application workspace & confirmation gate:** Factual CV/cover letter drafts, Markdown export, stage/follow-up/rejection tracking, interview schedule, manual email classification, and a server-enforced confirmation gate (`CONFIRM SEND`) before marking any application as sent.
 - **Settings, backup & exports:** Persistent dark/light theme and RTL/LTR direction in SQLite, JSON and SQLite binary backups, JSON restore, and CSV/JSON exports for jobs and applications.
 - **Opt-in local AI:** Ollama adapter (`YASCAREER_OLLAMA_ENABLED=1`) disabled by default.
-- **Jasmine Glass UI:** Responsive dark/light theme, RTL/LTR toggle, first-run onboarding, accessible dialogs (`Esc` to close), zero-build static assets.
+- **Jasmine Glass UI & Installable PWA:** Responsive dark/light theme, RTL/LTR toggle, first-run onboarding, accessible dialogs (`Esc` to close), `manifest.webmanifest`, `sw.js` offline shell precache (never caching `/api/*` errors), geometric jasmine SVG/PNG icons, and strict CSP headers.
 
 ## Verification
 

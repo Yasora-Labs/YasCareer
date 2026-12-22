@@ -46,9 +46,8 @@ Browser compatibility alone does **not** constitute native installability. A web
    - **Current Status:** `NOT APPLICABLE` as a standalone local Python daemon; `NOT TESTED` as a companion web client.
 
 7. **Modern Browser / PWA Wrapper**
-   - **Current State:** Responsive CSS grid (`max-width: 900px` and `480px` breakpoints), dark/light themes, RTL/LTR support, and offline detection (`navigator.onLine` banner).
-   - **Installability Gap:** No `manifest.webmanifest` or service worker is shipped yet, so browsers do not offer "Install App" / standalone PWA mode.
-   - **Current Status:** Desktop browser UI `PASS` (verified in Orca embedded browser); PWA native installability `NOT TESTED` (no manifest/SW yet).
+   - **Current State:** Responsive CSS grid (`max-width: 900px` and `480px` breakpoints), dark/light themes, RTL/LTR support, offline detection (`navigator.onLine` banner), `manifest.webmanifest`, `sw.js` service worker (shell precache, network-first `/api/*` without caching personal API errors, safe `SKIP_WAITING` lifecycle), geometric jasmine SVG and 192×192 / 512×512 PNG icons, strict CSP/security headers, and an honest `beforeinstallprompt` install readiness control.
+   - **Current Status:** `PASS` locally (manifest, SW registration, cache, dark/light, RTL/LTR, and icons verified in Orca embedded browser and `pytest -v`).
 
 ## Platform Acceptance Matrix
 
@@ -56,12 +55,12 @@ Statuses strictly use: `PASS`, `FAIL`, `BLOCKED`, `NOT TESTED`, `NOT APPLICABLE`
 
 | Platform | Target Mode | Status | Notes / Evidence |
 | --- | --- | --- | --- |
-| macOS Apple Silicon | Localhost service + browser UI | `PASS` | `ruff check .`, `pytest -v` (20 passed), and live Orca browser QA on `127.0.0.1:8780` |
+| macOS Apple Silicon | Localhost service + browser UI | `PASS` | `ruff check .`, `pytest -v` (22 passed), and live Orca browser QA on `127.0.0.1:8780` |
 | macOS Intel (x86_64) | Localhost service + browser UI | `NOT TESTED` | Architecture compatible; no x86_64 Mac available in this run |
 | Linux (x86_64 / arm64) | Localhost service + browser UI | `NOT TESTED` | POSIX scripts and Python 3.11+ compatible; not executed on Linux host |
 | Windows x64 | Localhost service (`uv run yascareer`) | `NOT TESTED` | `pathlib.Path` compatible; `run.sh` is POSIX-only; not executed on Windows |
 | Android | Standalone local Python daemon | `NOT APPLICABLE` | Mobile OS does not natively host Python/Uvicorn background workers |
-| Android | Companion web client / PWA | `NOT TESTED` | Requires companion host + PWA manifest for installability |
+| Android | Companion web client / PWA | `NOT TESTED` | Manifest & SW ready; not executed on Android hardware |
 | iOS / iPadOS | Standalone local Python daemon | `NOT APPLICABLE` | iOS suspends background workers and disallows local Python daemons in WebKit |
 | iOS / iPadOS | Companion web client / PWA | `NOT TESTED` | Companion-host only; not executed on iOS hardware |
-| Modern Browser (PWA) | Standalone installable PWA | `BLOCKED` | Pending `manifest.webmanifest` and service worker (not yet implemented) |
+| Modern Browser (PWA) | Standalone installable PWA | `PASS` | Verified `/manifest.webmanifest`, `/sw.js` (`no-cache, no-store`), 192/512 PNG + SVG icons, CSP headers, and live SW registration in Orca embedded browser |

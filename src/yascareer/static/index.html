@@ -3,7 +3,11 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#111214" />
     <title>YasCareer — Discover, Match, Apply</title>
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" type="image/svg+xml" href="/static/icons/icon.svg" />
+    <link rel="apple-touch-icon" href="/static/icons/icon-192.png" />
     <link rel="stylesheet" href="/static/styles.css" />
   </head>
   <body>
@@ -47,6 +51,8 @@
         </nav>
 
         <div class="sidebar-footer">
+          <div id="pwaStatus" class="pwa-status" aria-live="polite">Localhost ready</div>
+          <button id="installAppBtn" class="btn-secondary" type="button" hidden>Install app</button>
           <button id="themeToggle" class="btn-ghost" type="button" aria-label="Toggle color theme">Theme: Dark</button>
           <button id="dirToggle" class="btn-ghost" type="button" aria-label="Toggle text direction">Dir: LTR</button>
         </div>
