@@ -78,7 +78,7 @@ def local_fixture_url():
 
 
 async def test_http_adapter_fetches_local_fixture(local_fixture_url: str) -> None:
-    adapter = HttpAdapter()
+    adapter = HttpAdapter(allow_private_network=True)
     res = await adapter.fetch_page(local_fixture_url, timeout_s=5.0)
     assert res.engine == "http"
     assert res.status_code == 200

@@ -72,6 +72,23 @@ from yascareer.repository import (
 from yascareer.worker import QueueWorker
 
 STATIC_DIR = Path(__file__).parent / "static"
+MAX_BODY_BYTES = 50 * 1024 * 1024  # JSON restore ceiling
+MAX_CV_BYTES = 10 * 1024 * 1024
+MAX_PDF_PAGES = 100
+_SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
+
+
+def _allowed_hosts() -> set[str]:
+    extra = os.environ.get("YASCAREER_ALLOWED_HOSTS", "")
+    base = {"127.0.0.1", "localhost", "[::1]", "testserver"}
+    return base | {h.strip().lower() for h in extra.split(",") if h.strip()}
+
+
+def _hostname(netloc: str) -> str:
+    netloc = netloc.strip().lower()
+    if netloc.startswith("["):
+        return netloc.split("]")[0] + "]"
+    return netloc.split(":")[0]
 
 
 def create_app(db_path: str | Path | None = None) -> FastAPI:
@@ -104,7 +121,26 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
 
     @app.middleware("http")
     async def add_security_headers(request: Request, call_next):
+        # DNS-rebinding guard: only loopback (or explicitly allowed) Host values.
+        allowed = _allowed_hosts()
+        host = request.headers.get("host", "")
+        if _hostname(host) not in allowed:
+            return JSONResponse({"detail": "Host not allowed"}, status_code=403)
+        if request.method not in _SAFE_METHODS:
+            # CSRF guard: browsers always send Origin on cross-site writes.
+            origin = request.headers.get("origin")
+            if origin is not None:
+                o_host = origin.split("://", 1)[-1]
+                if o_host.lower() != host.lower() or _hostname(o_host) not in allowed:
+                    return JSONResponse({"detail": "Cross-origin request blocked"}, status_code=403)
+            if request.headers.get("sec-fetch-site", "same-origin") == "cross-site":
+                return JSONResponse({"detail": "Cross-origin request blocked"}, status_code=403)
+            length = request.headers.get("content-length")
+            if length and length.isdigit() and int(length) > MAX_BODY_BYTES:
+                return JSONResponse({"detail": "Payload too large"}, status_code=413)
         response = await call_next(request)
+        if request.url.path.startswith("/api/"):
+            response.headers["Cache-Control"] = "no-store"
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
         response.headers.setdefault("X-Frame-Options", "DENY")
         response.headers.setdefault("Referrer-Policy", "no-referrer")
@@ -242,13 +278,20 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
     ) -> dict[str, Any]:
         raw_text = ""
         if file is not None:
-            content = await file.read()
+            content = await file.read(MAX_CV_BYTES + 1)
+            if len(content) > MAX_CV_BYTES:
+                raise HTTPException(status_code=413, detail="CV file too large (max 10 MB)")
             filename = (file.filename or "").lower()
             if filename.endswith(".pdf") or content[:4] == b"%PDF":
-                raw_text = extract_text_from_pdf(content)
+                try:
+                    raw_text = extract_text_from_pdf(content, max_pages=MAX_PDF_PAGES)
+                except ValueError as exc:
+                    raise HTTPException(status_code=413, detail=str(exc)) from exc
             else:
                 raw_text = content.decode("utf-8", errors="replace")
         elif text is not None:
+            if len(text) > MAX_CV_BYTES:
+                raise HTTPException(status_code=413, detail="CV text too large (max 10 MB)")
             raw_text = text
 
         if not raw_text.strip():
@@ -547,6 +590,8 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         source_id: int | None = Query(default=None),
         run_now: bool = Query(default=False),
     ) -> dict[str, Any]:
+        if job_type not in ("fetch_source", "score_jobs"):
+            raise HTTPException(status_code=400, detail="Unknown job_type")
         qid = app.state.worker.enqueue(job_type, source_id=source_id)
         if run_now:
             await app.state.worker.run_pending_once()

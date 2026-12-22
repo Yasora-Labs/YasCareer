@@ -12,6 +12,7 @@ from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
 import httpx
 
 from yascareer.db import redact_sensitive, utc_now
+from yascareer.netguard import UnsafeTargetError, check_url_literal, guarded_get
 
 ALLOWED_ADAPTER_TYPES = frozenset({"arbeitnow", "remotive", "greenhouse", "manual"})
 BLOCKED_DOMAINS = frozenset(
@@ -173,7 +174,7 @@ async def fetch_json_with_retry(
     try:
         for attempt in range(1, max_attempts + 1):
             try:
-                resp = await client.get(url)
+                resp = await guarded_get(client, url, check_dns=owns_client)
                 if resp.status_code in (403, 429):
                     if attempt == max_attempts:
                         resp.raise_for_status()
@@ -181,12 +182,13 @@ async def fetch_json_with_retry(
                     continue
                 resp.raise_for_status()
                 return resp.json()
+            except UnsafeTargetError as exc:
+                raise BlockedSourceError(str(exc)) from exc
             except (httpx.HTTPError, ValueError) as exc:
                 last_exc = exc
                 if attempt < max_attempts:
                     await asyncio.sleep(min(0.5 * attempt, rate_limit_seconds))
-        assert last_exc is not None
-        raise last_exc
+        raise last_exc or RuntimeError("fetch failed without an error")
     finally:
         if owns_client:
             await client.aclose()
@@ -311,6 +313,15 @@ def parse_greenhouse_payload(
     return results
 
 
+def _public_source_url(raw: str) -> str:
+    url = canonicalize_url(raw)
+    try:
+        check_url_literal(url)
+    except UnsafeTargetError as exc:
+        raise BlockedSourceError(str(exc)) from exc
+    return url
+
+
 def resolve_source_url(adapter_type: str, config: dict[str, Any]) -> str | None:
     """Resolve and validate the target URL for an authorized adapter."""
     if adapter_type not in ALLOWED_ADAPTER_TYPES:
@@ -319,10 +330,10 @@ def resolve_source_url(adapter_type: str, config: dict[str, Any]) -> str | None:
         return None
     if adapter_type == "arbeitnow":
         raw = str(config.get("url") or "https://www.arbeitnow.com/api/job-board-api")
-        return canonicalize_url(raw)
+        return _public_source_url(raw)
     if adapter_type == "remotive":
         raw = str(config.get("url") or "https://remotive.com/api/remote-jobs")
-        return canonicalize_url(raw)
+        return _public_source_url(raw)
     if adapter_type == "greenhouse":
         token = str(config.get("board_token") or "").strip()
         if not token or not re.match(r"^[a-zA-Z0-9_-]+$", token):
@@ -360,7 +371,7 @@ async def validate_source_connection(
             },
         )
     try:
-        resp = await client.get(url)
+        resp = await guarded_get(client, url, check_dns=owns_client)
         if resp.status_code >= 400:
             return {
                 "ok": False,
@@ -368,6 +379,8 @@ async def validate_source_connection(
                 "message": f"Source returned HTTP {resp.status_code}.",
             }
         return {"ok": True, "status": "ok", "message": f"Connected (HTTP {resp.status_code})."}
+    except UnsafeTargetError as exc:
+        return {"ok": False, "status": "blocked", "message": redact_sensitive(str(exc))}
     except httpx.HTTPError as exc:
         return {
             "ok": False,
@@ -392,14 +405,16 @@ async def fetch_source_jobs(
         raise BlockedSourceError(f"Unsupported or unauthorized adapter: {adapter_type}")
 
     if adapter_type == "arbeitnow":
-        url = str(config.get("url") or "https://www.arbeitnow.com/api/job-board-api")
+        url = _public_source_url(
+            str(config.get("url") or "https://www.arbeitnow.com/api/job-board-api")
+        )
         payload = await fetch_json_with_retry(
             url, rate_limit_seconds=rate_limit_seconds, client=client
         )
         return parse_arbeitnow_payload(payload, limit=limit)
 
     if adapter_type == "remotive":
-        url = str(config.get("url") or "https://remotive.com/api/remote-jobs")
+        url = _public_source_url(str(config.get("url") or "https://remotive.com/api/remote-jobs"))
         payload = await fetch_json_with_retry(
             url, rate_limit_seconds=rate_limit_seconds, client=client
         )

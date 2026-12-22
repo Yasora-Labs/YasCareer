@@ -49,8 +49,11 @@ def get_db_path(explicit_path: str | Path | None = None) -> Path:
 def connect(db_path: str | Path | None = None) -> sqlite3.Connection:
     """Open a SQLite connection configured for local-first concurrency."""
     resolved = get_db_path(db_path)
-    resolved.parent.mkdir(parents=True, exist_ok=True)
+    if not resolved.parent.exists():
+        resolved.parent.mkdir(parents=True, mode=0o700)  # only dirs we create are restricted
     conn = sqlite3.connect(str(resolved), check_same_thread=False)
+    if os.name == "posix" and resolved.exists():
+        resolved.chmod(0o600)  # CV text and drafts are private; WAL sidecars inherit this mode
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON;")
     conn.execute("PRAGMA journal_mode = WAL;")

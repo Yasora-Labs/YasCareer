@@ -92,9 +92,11 @@ class ParsedCV:
     headline: str
 
 
-def extract_text_from_pdf(data: bytes) -> str:
-    """Extract plain text from a local PDF byte buffer."""
+def extract_text_from_pdf(data: bytes, max_pages: int = 100) -> str:
+    """Extract plain text from a local PDF byte buffer (bounded page count)."""
     reader = PdfReader(io.BytesIO(data))
+    if len(reader.pages) > max_pages:
+        raise ValueError(f"PDF has more than {max_pages} pages")
     pages = [page.extract_text() or "" for page in reader.pages]
     return "\n".join(pages).strip()
 

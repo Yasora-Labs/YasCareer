@@ -1,0 +1,99 @@
+"""Outbound request guard: blocks loopback/private targets (SSRF); bounded redirects and size."""
+
+from __future__ import annotations
+
+import asyncio
+import ipaddress
+import socket
+from urllib.parse import urljoin, urlparse
+
+import httpx
+
+MAX_RESPONSE_BYTES = 5 * 1024 * 1024
+MAX_REDIRECTS = 3
+
+
+class UnsafeTargetError(ValueError):
+    """Raised when a URL points at a non-public network location."""
+
+
+def _is_public(ip: ipaddress._BaseAddress) -> bool:
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped:
+        ip = ip.ipv4_mapped
+    return ip.is_global and not ip.is_multicast
+
+
+def check_url_literal(url: str) -> str:
+    """Cheap, offline checks: http(s) only, no localhost names, no private IP literals."""
+    parsed = urlparse(url)
+    if parsed.scheme not in ("http", "https") or not parsed.hostname:
+        raise UnsafeTargetError("Only http(s) URLs with a host are allowed")
+    host = parsed.hostname.lower().rstrip(".")
+    if host == "localhost" or host.endswith((".localhost", ".local", ".internal")):
+        raise UnsafeTargetError(f"Host {host!r} is not a public address")
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        return host
+    if not _is_public(ip):
+        raise UnsafeTargetError(f"Address {host} is not a public address")
+    return host
+
+
+async def check_url_resolved(url: str) -> None:
+    """Literal checks plus DNS: every resolved address must be public."""
+    host = check_url_literal(url)
+    try:
+        ipaddress.ip_address(host)
+        return
+    except ValueError:
+        pass
+    loop = asyncio.get_running_loop()
+    try:
+        infos = await loop.getaddrinfo(host, None, type=socket.SOCK_STREAM)
+    except socket.gaierror as exc:
+        raise UnsafeTargetError(f"Cannot resolve host {host!r}") from exc
+    for info in infos:
+        if not _is_public(ipaddress.ip_address(info[4][0])):
+            raise UnsafeTargetError(f"Host {host!r} resolves to a non-public address")
+
+
+async def guarded_get(
+    client: httpx.AsyncClient,
+    url: str,
+    *,
+    check_dns: bool = True,
+    allow_private: bool = False,
+    max_bytes: int = MAX_RESPONSE_BYTES,
+) -> httpx.Response:
+    """GET with per-hop validation, manual redirects (http/https only) and a body size cap.
+
+    shortcut: DNS is checked before connecting, not pinned to the connection, so a rebinding
+    resolver could still race it; upgrade by connecting to the validated IP if that matters.
+    """
+    current = url
+    for _ in range(MAX_REDIRECTS + 1):
+        if not allow_private:
+            await (check_url_resolved(current) if check_dns else _noop(check_url_literal, current))
+        async with client.stream("GET", current, follow_redirects=False) as resp:
+            if resp.is_redirect and resp.headers.get("location"):
+                current = urljoin(current, resp.headers["location"])
+                continue
+            body = bytearray()
+            async for chunk in resp.aiter_bytes():
+                body.extend(chunk)
+                if len(body) > max_bytes:
+                    raise UnsafeTargetError("Response too large")
+            headers = {
+                k: v
+                for k, v in resp.headers.items()
+                if k.lower() not in ("content-encoding", "content-length", "transfer-encoding")
+            }
+            return httpx.Response(
+                resp.status_code, headers=headers, content=bytes(body), request=resp.request
+            )
+    raise UnsafeTargetError("Too many redirects")
+
+
+async def _noop(fn, arg):
+    fn(arg)

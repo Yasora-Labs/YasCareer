@@ -1,0 +1,4 @@
+AGENTS.md
+CLAUDE_PROMPT.md
+PROJECT_STATUS.md
+.serena

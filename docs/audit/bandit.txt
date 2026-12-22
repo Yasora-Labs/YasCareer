@@ -1,3 +1,81 @@
+Run started:2026-12-22 17:38:24.148820+00:00
+
+Test results:
+>> Issue: [B101:assert_used] Use of assert detected. The enclosed code will be removed when compiling to optimised byte code.
+   Severity: Low   Confidence: High
+   CWE: CWE-703 (https://cwe.mitre.org/data/definitions/703.html)
+   More Info: https://bandit.readthedocs.io/en/1.9.4/plugins/b101_assert_used.html
+   Location: src/yascareer/adapters.py:191:8
+190	                    await asyncio.sleep(min(0.5 * attempt, rate_limit_seconds))
+191	        assert last_exc is not None
+192	        raise last_exc
+
+--------------------------------------------------
+>> Issue: [B608:hardcoded_sql_expressions] Possible SQL injection vector through string-based query construction.
+   Severity: Medium   Confidence: Medium
+   CWE: CWE-89 (https://cwe.mitre.org/data/definitions/89.html)
+   More Info: https://bandit.readthedocs.io/en/1.9.4/plugins/b608_hardcoded_sql_expressions.html
+   Location: src/yascareer/app.py:415:22
+414	                conn.execute(
+415	                    f"UPDATE sources SET {set_clause} WHERE id = ?",
+416	                    list(updates.values()) + [source_id],
+
+--------------------------------------------------
+>> Issue: [B608:hardcoded_sql_expressions] Possible SQL injection vector through string-based query construction.
+   Severity: Medium   Confidence: Medium
+   CWE: CWE-89 (https://cwe.mitre.org/data/definitions/89.html)
+   More Info: https://bandit.readthedocs.io/en/1.9.4/plugins/b608_hardcoded_sql_expressions.html
+   Location: src/yascareer/app.py:727:22
+726	                conn.execute(
+727	                    f"UPDATE interviews SET {set_clause} WHERE id = ?",
+728	                    list(updates.values()) + [interview_id],
+
+--------------------------------------------------
+>> Issue: [B608:hardcoded_sql_expressions] Possible SQL injection vector through string-based query construction.
+   Severity: Medium   Confidence: Medium
+   CWE: CWE-89 (https://cwe.mitre.org/data/definitions/89.html)
+   More Info: https://bandit.readthedocs.io/en/1.9.4/plugins/b608_hardcoded_sql_expressions.html
+   Location: src/yascareer/applications.py:188:14
+187	        conn.execute(
+188	            f"UPDATE applications SET {set_clause} WHERE id = ?",
+189	            list(mapping.values()) + [app_id],
+
+--------------------------------------------------
+>> Issue: [B608:hardcoded_sql_expressions] Possible SQL injection vector through string-based query construction.
+   Severity: Medium   Confidence: Medium
+   CWE: CWE-89 (https://cwe.mitre.org/data/definitions/89.html)
+   More Info: https://bandit.readthedocs.io/en/1.9.4/plugins/b608_hardcoded_sql_expressions.html
+   Location: src/yascareer/backup.py:111:30
+110	    for table in tables:
+111	        rows = conn.execute(f"SELECT * FROM {table}").fetchall()
+112	        data[table] = [dict(r) for r in rows]
+
+--------------------------------------------------
+>> Issue: [B608:hardcoded_sql_expressions] Possible SQL injection vector through string-based query construction.
+   Severity: Medium   Confidence: Medium
+   CWE: CWE-89 (https://cwe.mitre.org/data/definitions/89.html)
+   More Info: https://bandit.readthedocs.io/en/1.9.4/plugins/b608_hardcoded_sql_expressions.html
+   Location: src/yascareer/backup.py:130:14
+129	        conn.execute(
+130	            f"INSERT INTO {table} ({cols}) VALUES ({placeholders})",
+131	            list(filtered.values()),
+
+--------------------------------------------------
+>> Issue: [B608:hardcoded_sql_expressions] Possible SQL injection vector through string-based query construction.
+   Severity: Medium   Confidence: Medium
+   CWE: CWE-89 (https://cwe.mitre.org/data/definitions/89.html)
+   More Info: https://bandit.readthedocs.io/en/1.9.4/plugins/b608_hardcoded_sql_expressions.html
+   Location: src/yascareer/backup.py:172:27
+171	        for table in delete_order:
+172	            conn.execute(f"DELETE FROM {table}")
+173	        for table in insert_order:
+
+--------------------------------------------------
+>> Issue: [B608:hardcoded_sql_expressions] Possible SQL injection vector through string-based query construction.
+   Severity: Medium   Confidence: Medium
+   CWE: CWE-89 (https://cwe.mitre.org/data/definitions/89.html)
+   More Info: https://bandit.readthedocs.io/en/1.9.4/plugins/b608_hardcoded_sql_expressions.html
+   Location: src/yascareer/repository.py:108:23
 107	    with conn:
 108	        conn.execute(f"UPDATE profiles SET {set_clause} WHERE id = ?", values)
 109	        record_event(conn, "profile", pid, "profile_updated", "Candidate profile updated")
@@ -22,7 +100,7 @@
 --------------------------------------------------
 
 Code scanned:
-	Total lines of code: 3043
+	Total lines of code: 3190
 	Total lines skipped (#nosec): 0
 	Total potential issues skipped due to specifically being disabled (e.g., #nosec BXXX): 0
 
