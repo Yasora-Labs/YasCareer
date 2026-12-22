@@ -488,3 +488,17 @@ textarea:focus-visible {
 .sidebar-footer > * { min-width: 0; }
 .sidebar-footer .pwa-status { grid-column: 1 / -1; }
 .sidebar-footer #installAppBtn:not([hidden]) { grid-column: 1 / -1; }
+
+.skip-link {
+  position: absolute;
+  inset-inline-start: 8px;
+  top: -48px;
+  z-index: 100;
+  padding: 8px 14px;
+  border-radius: 8px;
+  background: var(--accent, #c89b3c);
+  color: #181b21;
+  font-weight: 600;
+}
+.skip-link:focus { top: 8px; }
+#main:focus { outline: none; }
