@@ -230,6 +230,10 @@ textarea {
   font-family: inherit;
 }
 
+select {
+  padding-inline-end: 28px;
+}
+
 .filter-bar input[type="search"] {
   flex: 1 1 220px;
 }
@@ -247,7 +251,10 @@ textarea {
   padding: 0 4px;
 }
 
-button {
+button,
+a.btn-ghost,
+a.btn-secondary,
+a.btn-primary {
   font-family: inherit;
   font-size: 13px;
   font-weight: 500;
@@ -255,6 +262,10 @@ button {
   padding: 8px 14px;
   cursor: pointer;
   border: 1px solid transparent;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 
 button:focus-visible,
@@ -389,5 +400,11 @@ textarea:focus-visible {
   .two-col,
   .row-fields {
     grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 480px) {
+  .filter-bar input[type="text"] {
+    width: 100%;
   }
 }
