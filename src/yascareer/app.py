@@ -44,7 +44,14 @@ from yascareer.backup import (
 )
 from yascareer.browser_adapter import get_browser_engine_status
 from yascareer.cv_parser import extract_text_from_pdf, parse_cv_text
-from yascareer.db import connect, redact_sensitive, run_migrations, seed_defaults, utc_now
+from yascareer.db import (
+    connect,
+    get_db_path,
+    redact_sensitive,
+    run_migrations,
+    seed_defaults,
+    utc_now,
+)
 from yascareer.demo import load_synthetic_demo_into_conn
 from yascareer.models import (
     ApplicationCreate,
@@ -59,6 +66,7 @@ from yascareer.models import (
     SourceCreate,
     SourceUpdate,
 )
+from yascareer.reminders import build_reminders
 from yascareer.repository import (
     get_dashboard_stats,
     get_profile,
@@ -102,6 +110,7 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         worker = QueueWorker(conn)
         worker.recover_crashed_jobs()
         app.state.db = conn
+        app.state.db_path = get_db_path(db_path)
         app.state.worker = worker
         try:
             yield
@@ -200,8 +209,8 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         return get_browser_engine_status(str(settings.get("browser_engine", "auto")))
 
     @app.post("/api/demo/load")
-    def api_load_demo() -> dict[str, int]:
-        return load_synthetic_demo_into_conn(app.state.db)
+    def api_load_demo(overwrite_profile: bool = Query(default=False)) -> dict[str, int]:
+        return load_synthetic_demo_into_conn(app.state.db, overwrite_profile=overwrite_profile)
 
     @app.get("/api/backup/json")
     def api_backup_json() -> JSONResponse:
@@ -225,11 +234,45 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         )
 
     @app.post("/api/restore/json")
-    def api_restore_json(payload: dict[str, Any] = Body(...)) -> dict[str, int]:
+    def api_restore_json(
+        payload: dict[str, Any] = Body(...), dry_run: bool = Query(default=False)
+    ) -> dict[str, Any]:
+        tables = ("profiles", "sources", "jobs", "applications", "interviews", "events")
+        conn = app.state.db
+        if dry_run:
+            # Preview only: what the backup holds vs what would be replaced.
+            incoming = {t: len(payload.get(t) or []) for t in tables}
+            current = {t: conn.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in tables}
+            return {"dry_run": True, "backup": incoming, "current": current}
         try:
-            return restore_backup_json(app.state.db, payload)
+            # Automatic safety copy of the current data before it is replaced.
+            safety = Path(app.state.db_path).parent / (
+                "pre-restore-" + utc_now().replace(":", "-") + ".json"
+            )
+            safety.write_text(json.dumps(export_backup_json(conn)))
+            if os.name == "posix":
+                safety.chmod(0o600)
+            counts = restore_backup_json(conn, payload)
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return {**counts, "pre_restore_backup": str(safety)}
+
+    @app.get("/api/history")
+    def api_history(
+        application_id: int | None = Query(default=None), limit: int = Query(default=100, le=500)
+    ) -> list[dict[str, Any]]:
+        sql = "SELECT id, entity_type, entity_id, event_type, message, created_at FROM events"
+        params: list[Any] = []
+        if application_id is not None:
+            sql += " WHERE entity_type = 'application' AND entity_id = ?"
+            params.append(application_id)
+        sql += " ORDER BY created_at DESC, id DESC LIMIT ?"
+        params.append(limit)
+        return [dict(r) for r in app.state.db.execute(sql, params).fetchall()]
+
+    @app.get("/api/reminders")
+    def api_reminders(days: int = Query(default=14, ge=1, le=365)) -> list[dict[str, Any]]:
+        return build_reminders(app.state.db, days)
 
     @app.get("/api/export/jobs.csv", response_class=PlainTextResponse)
     def api_export_jobs_csv() -> PlainTextResponse:
@@ -564,9 +607,7 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
 
     @app.get("/api/queue")
     def api_list_queue() -> list[dict[str, Any]]:
-        rows = app.state.db.execute(
-            "SELECT * FROM queue_jobs ORDER BY id DESC LIMIT 50"
-        ).fetchall()
+        rows = app.state.db.execute("SELECT * FROM queue_jobs ORDER BY id DESC LIMIT 50").fetchall()
         return [
             {
                 "id": r["id"],
@@ -648,9 +689,7 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     @app.post("/api/applications/{app_id}/submit")
-    def api_submit_application(
-        app_id: int, payload: ApplicationSubmitRequest
-    ) -> dict[str, Any]:
+    def api_submit_application(app_id: int, payload: ApplicationSubmitRequest) -> dict[str, Any]:
         try:
             return submit_application_with_confirmation(
                 app.state.db,
@@ -703,6 +742,13 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                     now,
                 ),
             )
+            record_event(
+                conn,
+                "application",
+                payload.application_id,
+                "interview_scheduled",
+                f"Interview ({payload.interview_type}) scheduled for {payload.scheduled_for}",
+            )
         return {"id": cur.lastrowid, "status": "scheduled"}
 
     @app.patch("/api/interviews/{interview_id}")
@@ -727,9 +773,14 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                     f"UPDATE interviews SET {set_clause} WHERE id = ?",
                     list(updates.values()) + [interview_id],
                 )
-        updated = conn.execute(
-            "SELECT * FROM interviews WHERE id = ?", (interview_id,)
-        ).fetchone()
+                record_event(
+                    conn,
+                    "application",
+                    row["application_id"],
+                    "interview_updated",
+                    "Interview updated: " + ", ".join(sorted(updates)),
+                )
+        updated = conn.execute("SELECT * FROM interviews WHERE id = ?", (interview_id,)).fetchone()
         return dict(updated)
 
     @app.post("/api/emails/import")

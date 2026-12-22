@@ -308,9 +308,9 @@ def search_jobs(
 
 def get_dashboard_stats(conn: sqlite3.Connection) -> dict[str, int]:
     """Return real SQLite counts for the dashboard. Never fabricated."""
-    total_jobs = conn.execute(
-        "SELECT COUNT(*) FROM jobs WHERE duplicate_of_id IS NULL"
-    ).fetchone()[0]
+    total_jobs = conn.execute("SELECT COUNT(*) FROM jobs WHERE duplicate_of_id IS NULL").fetchone()[
+        0
+    ]
     active_jobs = conn.execute(
         "SELECT COUNT(*) FROM jobs WHERE posting_status = 'active' AND duplicate_of_id IS NULL"
     ).fetchone()[0]

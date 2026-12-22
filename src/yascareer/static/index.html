@@ -51,6 +51,10 @@
             <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M7 3h7l5 5v13a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1Z"/><path d="M14 3v5h5"/></svg>
             <span>Applications</span>
           </button>
+          <button class="nav-item" data-view="reminders" type="button">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M6 9a6 6 0 0 1 12 0c0 6 2 7 2 7H4s2-1 2-7Z"/><path d="M10 20a2 2 0 0 0 4 0"/></svg>
+            <span>Reminders</span>
+          </button>
           <button class="nav-item" data-view="settings" type="button">
             <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg>
             <span>Settings &amp; Backup</span>
@@ -68,6 +72,10 @@
       <main id="main" tabindex="-1" class="main-content">
         <div id="offlineBanner" class="status-banner" hidden role="alert">
           Offline mode: local database and drafts remain available. External feed sync requires network access.
+        </div>
+
+        <div id="apiBanner" class="status-banner" hidden role="alert">
+          The local YasCareer server is not reachable. Numbers and lists below are not available (this is not an empty database).
         </div>
 
         <header class="topbar">
@@ -342,6 +350,22 @@
           </div>
         </section>
 
+        <section id="view-reminders" class="view-panel">
+          <div class="panel glass-surface">
+            <div class="job-header">
+              <div>
+                <h2>Reminders</h2>
+                <p class="muted">Follow-up dates and interviews due in the next 14 days, plus anything overdue.</p>
+              </div>
+              <div class="job-actions">
+                <button id="notifyBtn" class="btn-secondary" type="button">Enable desktop notifications</button>
+              </div>
+            </div>
+            <div id="remindersStatus" class="status-line" aria-live="polite"></div>
+            <div id="remindersList" class="cards-stack"></div>
+          </div>
+        </section>
+
         <!-- Settings & Backup view -->
         <section id="view-settings" class="view-panel">
           <div class="two-col">
@@ -407,7 +431,7 @@
               </div>
               <form id="restoreForm" class="field">
                 <span>Restore from JSON backup</span>
-                <input id="restoreFileInput" type="file" accept=".json" />
+                <input id="restoreFileInput" aria-label="JSON backup file to restore" type="file" accept=".json" />
                 <div class="job-actions">
                   <button class="btn-secondary" type="submit">Restore JSON backup</button>
                 </div>

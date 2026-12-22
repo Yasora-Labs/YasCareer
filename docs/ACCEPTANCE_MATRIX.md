@@ -22,3 +22,9 @@ Updated 2026-12-22. Statuses: PASS, FAIL, BLOCKED, NOT TESTED, NOT APPLICABLE.
 - UI/Accessibility PASS for the PWA row apply to the same web UI, install flow itself not exercised.
 - BLOCKED: Windows x64, Linux, macOS Intel builds/install need those hosts (or the manual `.github/workflows/build-matrix.yml`, not run; macOS/Windows runners cost minutes on a private repo, so it is workflow_dispatch only). No native installers: architecture is Python server + PWA, no signing certs required or available. Physical devices: none available.
 - Independent QA / owner acceptance: requested, not yet received.
+
+## Update after independent QA and security audit (commit following 8796162)
+- Security audit YC-AUD-001..010 fixed with tests (`tests/test_security_hardening.py`, `tests/test_packaging.py`); injection fixture checked in the Orca browser (`docs/evidence/injection-fixture-*.png`).
+- QA D1-D12 fixed with tests (`tests/test_qa_findings.py`) and scripted browser checks: scrollWidth == innerWidth at 390px on all six views, no unlabeled controls on any view, no contrast failures, offline server-down banner (`docs/evidence/offline-server-down.png`), history timeline, filter-empty message, restore confirm dialog.
+- Keyboard pass (Orca browser, desktop): Tab order follows visual order (skip link, nav, header actions, onboarding, filters); every stop shows an outline ring; skip link moves focus to `main`; job dialog: Enter opens, focus lands on Close, Escape closes and focus returns to the trigger. VoiceOver/screen reader: owner-only, NOT TESTED.
+- Manual build-matrix workflow on GitHub Actions: ubuntu-latest tests passed; see report for Windows/macOS results. Artifact upload is impossible (repository Actions storage quota exhausted), hashes are printed in logs instead.

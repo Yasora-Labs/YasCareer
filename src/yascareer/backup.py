@@ -116,9 +116,7 @@ def export_backup_json(conn: sqlite3.Connection) -> dict[str, Any]:
 def _insert_rows(conn: sqlite3.Connection, table: str, rows: list[dict[str, Any]]) -> int:
     if not rows:
         return 0
-    valid_cols = {
-        r["name"] for r in conn.execute(f"PRAGMA table_info({table})").fetchall()
-    }
+    valid_cols = {r["name"] for r in conn.execute(f"PRAGMA table_info({table})").fetchall()}
     count = 0
     for row in rows:
         filtered = {k: v for k, v in row.items() if k in valid_cols}

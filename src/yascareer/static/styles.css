@@ -502,3 +502,34 @@ textarea:focus-visible {
 }
 .skip-link:focus { top: 8px; }
 #main:focus { outline: none; }
+
+/* Layout robustness: long option text must not stretch forms (390px overflow fix). */
+.two-col > *, .panel, .field, .row-fields > * { min-width: 0; }
+select, input, textarea { max-width: 100%; }
+select { text-overflow: ellipsis; }
+.history { margin-top: 8px; }
+.history summary { cursor: pointer; min-height: 24px; }
+.history-list { margin: 8px 0 0; padding-inline-start: 20px; font-size: 13px; color: var(--text-secondary); }
+.reminder-overdue { color: #e5766b; border-color: currentColor; }
+.reminder-today { color: var(--accent, #c89b3c); border-color: currentColor; }
+
+/* Touch targets: >= 44px on coarse pointers and phone widths (WCAG 2.5.8 target size). */
+@media (pointer: coarse), (max-width: 480px) {
+  button, .btn-ghost, .btn-secondary, .btn-primary, .nav-item, select,
+  input:not([type="checkbox"]):not([type="radio"]):not([type="file"]) { min-height: 44px; }
+  input[type="checkbox"], input[type="radio"] { width: 24px; height: 24px; }
+  label.check, .filter-bar label { min-height: 44px; display: inline-flex; align-items: center; gap: 8px; }
+}
+@media (max-width: 900px) {
+  .nav-list {
+    -webkit-mask-image: linear-gradient(to right, #000 88%, transparent);
+    mask-image: linear-gradient(to right, #000 88%, transparent);
+  }
+  .nav-list:dir(rtl) {
+    -webkit-mask-image: linear-gradient(to left, #000 88%, transparent);
+    mask-image: linear-gradient(to left, #000 88%, transparent);
+  }
+}
+@media (pointer: coarse), (max-width: 480px) {
+  input[type="file"] { min-height: 44px; padding-block: 10px; }
+}

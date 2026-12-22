@@ -70,9 +70,7 @@ def canonicalize_url(raw_url: str) -> str:
         if k not in _TRACKING_PARAMS
     ]
     clean_path = parsed.path.rstrip("/") or "/"
-    return urlunparse(
-        (parsed.scheme.lower(), host, clean_path, "", urlencode(kept_params), "")
-    )
+    return urlunparse((parsed.scheme.lower(), host, clean_path, "", urlencode(kept_params), ""))
 
 
 def compute_dedupe_key(company: str, title: str, location: str) -> str:
@@ -169,7 +167,9 @@ async def fetch_json_with_retry(
     if client is None:
         client = httpx.AsyncClient(
             timeout=15.0,
-            headers={"User-Agent": "YasCareer/0.1 (local-first job assistant; +https://github.com/Yasora-Labs/YasCareer)"},
+            headers={
+                "User-Agent": "YasCareer/0.1 (local-first job assistant; +https://github.com/Yasora-Labs/YasCareer)"
+            },
         )
     try:
         for attempt in range(1, max_attempts + 1):

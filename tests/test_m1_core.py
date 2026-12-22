@@ -23,9 +23,7 @@ def test_migrations_and_defaults(tmp_path: Path) -> None:
     with db_session(db_file) as conn:
         tables = {
             r[0]
-            for r in conn.execute(
-                "SELECT name FROM sqlite_master WHERE type='table'"
-            ).fetchall()
+            for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()
         }
         for expected in (
             "profiles",
