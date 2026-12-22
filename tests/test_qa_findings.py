@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import os
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -83,7 +84,8 @@ def test_d7_restore_preview_and_safety_copy(client: TestClient, tmp_path: Path) 
     res = client.post("/api/restore/json", json=backup).json()
     safety = Path(res["pre_restore_backup"])
     assert safety.exists()
-    assert (safety.stat().st_mode & 0o777) == 0o600
+    if os.name == "posix":
+        assert (safety.stat().st_mode & 0o777) == 0o600
 
 
 def test_d11_demo_does_not_overwrite_profile(client: TestClient) -> None:
