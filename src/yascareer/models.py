@@ -56,6 +56,7 @@ class SettingsUpdate(BaseModel):
     default_sync_limit: int | None = None
     auto_score_on_sync: bool | None = None
     onboarding_dismissed: bool | None = None
+    browser_engine: str | None = None
 
 
 class ApplicationCreate(BaseModel):

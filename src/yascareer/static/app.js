@@ -53,6 +53,18 @@ function applyThemeAndDir(theme, dir) {
   }
 }
 
+async function refreshBrowserEngineStatus() {
+  const el = document.getElementById("browserEngineStatus");
+  if (!el) return;
+  try {
+    const status = await api("/api/browser-engine");
+    const obscuraLabel = status.obscura_available ? "obscura detected" : "obscura not found";
+    el.textContent = `Active engine: ${status.active_engine} (${obscuraLabel})`;
+  } catch {
+    el.textContent = "";
+  }
+}
+
 async function persistSettings(partial) {
   const updated = await api("/api/settings", {
     method: "PUT",
@@ -63,8 +75,11 @@ async function persistSettings(partial) {
   applyThemeAndDir(updated.theme, updated.dir);
   const limitInput = document.getElementById("setSyncLimit");
   const autoScore = document.getElementById("setAutoScore");
+  const browserEngine = document.getElementById("setBrowserEngine");
   if (limitInput) limitInput.value = updated.default_sync_limit;
   if (autoScore) autoScore.value = String(updated.auto_score_on_sync);
+  if (browserEngine) browserEngine.value = updated.browser_engine || "auto";
+  await refreshBrowserEngineStatus();
   return updated;
 }
 
@@ -75,8 +90,11 @@ async function loadSettings() {
     applyThemeAndDir(s.theme, s.dir);
     const limitInput = document.getElementById("setSyncLimit");
     const autoScore = document.getElementById("setAutoScore");
+    const browserEngine = document.getElementById("setBrowserEngine");
     if (limitInput) limitInput.value = s.default_sync_limit;
     if (autoScore) autoScore.value = String(s.auto_score_on_sync);
+    if (browserEngine) browserEngine.value = s.browser_engine || "auto";
+    await refreshBrowserEngineStatus();
   } catch {
     // Fallback to localStorage if API unreachable
     const theme = localStorage.getItem("yascareer_theme") || "dark";
@@ -903,6 +921,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         dir: document.getElementById("setDir").value,
         default_sync_limit: Number(document.getElementById("setSyncLimit").value || 25),
         auto_score_on_sync: document.getElementById("setAutoScore").value === "true",
+        browser_engine: document.getElementById("setBrowserEngine").value,
       });
       setStatus("settingsStatus", "Preferences saved.");
     } catch (err) {

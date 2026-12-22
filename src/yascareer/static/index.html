@@ -14,12 +14,16 @@
     <div class="app-shell">
       <aside class="sidebar glass-surface" aria-label="Primary navigation">
         <div class="brand">
-          <svg class="jasmine-mark" viewBox="0 0 28 28" width="24" height="24" fill="none" aria-hidden="true">
-            <path d="M14 3c1.8 3.2 1.8 6.4 0 9.6-1.8-3.2-1.8-6.4 0-9.6Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>
-            <path d="M25 14c-3.2 1.8-6.4 1.8-9.6 0 3.2-1.8 6.4-1.8 9.6 0Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>
-            <path d="M14 25c-1.8-3.2-1.8-6.4 0-9.6 1.8 3.2 1.8 6.4 0 9.6Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>
-            <path d="M3 14c3.2-1.8 6.4-1.8 9.6 0-3.2 1.8-6.4 1.8-9.6 0Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>
-            <circle cx="14" cy="14" r="2.2" fill="currentColor"/>
+          <svg class="jasmine-mark" viewBox="0 0 32 32" width="28" height="28" fill="none" aria-hidden="true">
+            <rect width="32" height="32" rx="8" fill="#181B21"/>
+            <g fill="#F5F2EB">
+              <path d="M16 5.5 C18 8.4 18 11.8 16 14 C14 11.8 14 8.4 16 5.5 Z"/>
+              <path d="M16 5.5 C18 8.4 18 11.8 16 14 C14 11.8 14 8.4 16 5.5 Z" transform="rotate(72 16 16)"/>
+              <path d="M16 5.5 C18 8.4 18 11.8 16 14 C14 11.8 14 8.4 16 5.5 Z" transform="rotate(144 16 16)"/>
+              <path d="M16 5.5 C18 8.4 18 11.8 16 14 C14 11.8 14 8.4 16 5.5 Z" transform="rotate(216 16 16)"/>
+              <path d="M16 5.5 C18 8.4 18 11.8 16 14 C14 11.8 14 8.4 16 5.5 Z" transform="rotate(288 16 16)"/>
+            </g>
+            <circle cx="16" cy="16" r="1.8" fill="#C89B3C"/>
           </svg>
           <div>
             <div class="brand-name">YasCareer</div>
@@ -370,6 +374,15 @@
                   </select>
                 </label>
               </div>
+              <label class="field">
+                <span>Browser page engine</span>
+                <select id="setBrowserEngine">
+                  <option value="auto">Auto (Obscura if available, else HTTP)</option>
+                  <option value="http">HTTP only (fast, zero browser overhead)</option>
+                  <option value="obscura">Obscura (headless JS rendering)</option>
+                </select>
+              </label>
+              <div id="browserEngineStatus" class="status-line" aria-live="polite"></div>
               <div class="job-actions">
                 <button class="btn-primary" type="submit">Save preferences</button>
               </div>

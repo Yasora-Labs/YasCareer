@@ -9,6 +9,7 @@ import sqlite3
 from pathlib import Path
 from typing import Any
 
+from yascareer.browser_adapter import ALLOWED_BROWSER_ENGINES
 from yascareer.db import utc_now
 from yascareer.repository import record_event
 
@@ -18,6 +19,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "default_sync_limit": 25,
     "auto_score_on_sync": True,
     "onboarding_dismissed": False,
+    "browser_engine": "auto",
 }
 
 _ALLOWED_THEMES = frozenset({"dark", "light"})
@@ -67,6 +69,11 @@ def update_settings(conn: sqlite3.Connection, updates: dict[str, Any]) -> dict[s
         validated["auto_score_on_sync"] = bool(updates["auto_score_on_sync"])
     if "onboarding_dismissed" in updates and updates["onboarding_dismissed"] is not None:
         validated["onboarding_dismissed"] = bool(updates["onboarding_dismissed"])
+    if "browser_engine" in updates and updates["browser_engine"] is not None:
+        engine = str(updates["browser_engine"]).strip().lower()
+        if engine not in ALLOWED_BROWSER_ENGINES:
+            raise ValueError("browser_engine must be 'auto', 'http', or 'obscura'")
+        validated["browser_engine"] = engine
 
     if validated:
         with conn:

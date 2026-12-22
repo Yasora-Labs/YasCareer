@@ -42,6 +42,7 @@ from yascareer.backup import (
     restore_backup_json,
     update_settings,
 )
+from yascareer.browser_adapter import get_browser_engine_status
 from yascareer.cv_parser import extract_text_from_pdf, parse_cv_text
 from yascareer.db import connect, redact_sensitive, run_migrations, seed_defaults, utc_now
 from yascareer.demo import load_synthetic_demo_into_conn
@@ -156,6 +157,11 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             return update_settings(app.state.db, payload.model_dump())
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.get("/api/browser-engine")
+    def api_browser_engine() -> dict[str, Any]:
+        settings = get_settings(app.state.db)
+        return get_browser_engine_status(str(settings.get("browser_engine", "auto")))
 
     @app.post("/api/demo/load")
     def api_load_demo() -> dict[str, int]:

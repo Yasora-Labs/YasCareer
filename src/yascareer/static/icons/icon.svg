@@ -1,11 +1,12 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" fill="none">
-  <rect width="512" height="512" rx="112" fill="#111214"/>
-  <rect x="16" y="16" width="480" height="480" rx="100" stroke="#d4af37" stroke-opacity="0.22" stroke-width="4"/>
-  <g transform="translate(80 80) scale(12.5714)">
-    <path d="M14 3c1.8 3.2 1.8 6.4 0 9.6-1.8-3.2-1.8-6.4 0-9.6Z" stroke="#d4af37" stroke-width="1.5" stroke-linejoin="round"/>
-    <path d="M25 14c-3.2 1.8-6.4 1.8-9.6 0 3.2-1.8 6.4-1.8 9.6 0Z" stroke="#d4af37" stroke-width="1.5" stroke-linejoin="round"/>
-    <path d="M14 25c-1.8-3.2-1.8-6.4 0-9.6 1.8 3.2 1.8 6.4 0 9.6Z" stroke="#d4af37" stroke-width="1.5" stroke-linejoin="round"/>
-    <path d="M3 14c3.2-1.8 6.4-1.8 9.6 0-3.2 1.8-6.4 1.8-9.6 0Z" stroke="#d4af37" stroke-width="1.5" stroke-linejoin="round"/>
-    <circle cx="14" cy="14" r="2.2" fill="#d4af37"/>
+  <rect width="512" height="512" rx="112" fill="#181B21"/>
+  <rect x="16" y="16" width="480" height="480" rx="100" stroke="#C89B3C" stroke-opacity="0.24" stroke-width="4"/>
+  <g fill="#F5F2EB">
+    <path d="M256 92 C284 134 284 188 256 226 C228 188 228 134 256 92 Z"/>
+    <path d="M256 92 C284 134 284 188 256 226 C228 188 228 134 256 92 Z" transform="rotate(72 256 256)"/>
+    <path d="M256 92 C284 134 284 188 256 226 C228 188 228 134 256 92 Z" transform="rotate(144 256 256)"/>
+    <path d="M256 92 C284 134 284 188 256 226 C228 188 228 134 256 92 Z" transform="rotate(216 256 256)"/>
+    <path d="M256 92 C284 134 284 188 256 226 C228 188 228 134 256 92 Z" transform="rotate(288 256 256)"/>
   </g>
+  <circle cx="256" cy="256" r="24" fill="#C89B3C"/>
 </svg>

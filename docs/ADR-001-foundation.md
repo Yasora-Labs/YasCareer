@@ -27,10 +27,10 @@ YasCareer requires a local-first, open-source job discovery, matching, and appli
    - **Assessment:** Strong domain concepts (verification, non-flattering resume scoring, source adapters), but also Postgres-bound and structured around its own server/worker split.
 
 3. **`h4ckf0r0day/obscura`**
-   - **Revision:** `0f9348591242e319a7c08f20ac58f96d58a403dc` (2026-12-21, v0.1.0)
+   - **Revision:** `0f9348591242e319a7c08f20ac58f96d58a403dc` (2026-12-21, v0.1.0; local binary probed at `v0.2.8`)
    - **License:** Apache-2.0
    - **Stack:** Rust workspace (`obscura-dom`, `obscura-cdp`, `obscura-js`, etc.).
-   - **Assessment:** Headless browser engine, not an application foundation. Can be evaluated later as an optional CDP browser adapter for authorized career pages if needed, without blocking the core API-first MVP.
+   - **Assessment:** Standalone headless browser engine. Integrated via a swappable `BrowserAdapter` protocol in `src/yascareer/browser_adapter.py` (`ObscuraAdapter` + `HttpAdapter` fallback + optional `PlaywrightAdapter` hook), benchmarked in `docs/BROWSER_BENCHMARK.md` (`28.10 ms` median, `26.98 MB` peak RSS vs `197.72 ms` / `82.98 MB` Chromium headless shell). Obscura's `--stealth` mode remains disabled by policy, and JSON feeds continue using `HttpAdapter` (`1.03 ms` median).
 
 ## Decision
 
