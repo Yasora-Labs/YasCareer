@@ -1,1 +1,1 @@
-semgrep 1.189.0, p/python + p/security-audit (rules downloaded, no code uploaded, metrics off): 227 rules, 23 files, 0 findings
+semgrep 1.189.0, p/python + p/security-audit (rules downloaded, no code uploaded, metrics off): 227 rules, 25 files, 0 findings

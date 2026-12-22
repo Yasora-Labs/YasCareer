@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import os
 import re
 import stat
 from pathlib import Path
@@ -69,6 +70,7 @@ def test_queue_job_type_allowlist(client: TestClient) -> None:
     assert client.post("/api/queue/enqueue", params={"job_type": "score_jobs"}).status_code == 200
 
 
+@pytest.mark.skipif(os.name != "posix", reason="POSIX mode bits are not enforced on Windows")
 def test_db_file_and_new_dir_permissions(tmp_path: Path) -> None:
     db = tmp_path / "newdir" / "x.db"
     with TestClient(create_app(db)):

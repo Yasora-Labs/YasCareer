@@ -26,5 +26,16 @@ Updated 2026-12-22. Statuses: PASS, FAIL, BLOCKED, NOT TESTED, NOT APPLICABLE.
 ## Update after independent QA and security audit (commit following 8796162)
 - Security audit YC-AUD-001..010 fixed with tests (`tests/test_security_hardening.py`, `tests/test_packaging.py`); injection fixture checked in the Orca browser (`docs/evidence/injection-fixture-*.png`).
 - QA D1-D12 fixed with tests (`tests/test_qa_findings.py`) and scripted browser checks: scrollWidth == innerWidth at 390px on all six views, no unlabeled controls on any view, no contrast failures, offline server-down banner (`docs/evidence/offline-server-down.png`), history timeline, filter-empty message, restore confirm dialog.
-- Keyboard pass (Orca browser, desktop): Tab order follows visual order (skip link, nav, header actions, onboarding, filters); every stop shows an outline ring; skip link moves focus to `main`; job dialog: Enter opens, focus lands on Close, Escape closes and focus returns to the trigger. VoiceOver/screen reader: owner-only, NOT TESTED.
-- Manual build-matrix workflow on GitHub Actions: ubuntu-latest tests passed; see report for Windows/macOS results. Artifact upload is impossible (repository Actions storage quota exhausted), hashes are printed in logs instead.
+- Semgrep 1.189.0 (`p/python` + `p/security-audit`, `--metrics=off`, rules downloaded, no code uploaded): 227 rules, 25 files, 0 findings (`docs/audit/semgrep.txt`).
+- Keyboard-only pass (Orca browser, desktop, port 8791, synthetic demo data):
+  - Skip link: first `Tab` focuses `Skip to content` (`#main`), `Enter` moves focus to `<main id="main" tabindex="-1">`.
+  - Focus rings: caught and fixed missing `a:focus-visible` selector in `src/yascareer/static/styles.css` so links (`Skip to content`, `Open source`, `Export CSV`, `Export JSON`) receive the same `2px solid var(--accent)` ring as buttons and inputs.
+  - Per-screen focusable inventory (`missingLabel: 0` on all 6 screens):
+    - Discover: 17 focusable stops (Sync, Search, Work model, Country, Shortlisted, Show duplicates, Filter, job card actions). Job detail dialog: `Enter` opens, focus lands on `Close (Esc)`, `Escape` closes and returns focus to `Details & score`.
+    - Profile & CV: 13 focusable stops (Sync, CV file/paste inputs, Parse into profile, profile fields).
+    - Sources & Queue: 12 focusable stops (Sync, source name/adapter/URL/config, Add source, queue controls).
+    - Applications: 14 focusable stops (Sync, Export CSV, Export JSON, stage/date/filter controls).
+    - Reminders: 2 focusable stops (Sync, Enable desktop notifications) when empty.
+    - Settings & Backup: 15 focusable stops (Sync, theme/dir/LLM/browser selects, backup/restore controls).
+  - VoiceOver / screen-reader testing: **owner-only** (NOT TESTED).
+- Manual build-matrix workflow (`51127368781` on `fafff71`): `ubuntu-latest` PASS (61 passed, 1 skipped) and `macos-15-intel` PASS (61 passed, 1 skipped) with byte-identical hashes (`whl: 5a027a82027a529e0694f441128de391372a4a904bdff13ed499b6a7c949fb61`, `tar.gz: 269adae8f401da94d73f4165f5f82c084a2d4c8b7d8eeaf71047537d5e9340d2`). `windows-latest` had 2 POSIX mode-bit assertion failures (`test_d7_restore_preview_and_safety_copy` and `test_db_file_and_new_dir_permissions`); guarded with `os.name == "posix"`. Artifact upload is impossible (repository Actions storage quota exhausted), hashes are printed in logs instead.
