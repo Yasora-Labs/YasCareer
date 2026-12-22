@@ -6,7 +6,7 @@
   --border: rgba(244, 244, 245, 0.09);
   --text-primary: #f3f3f1;
   --text-secondary: #a8abb3;
-  --text-muted: #767a84;
+  --text-muted: #8a8e98;
   --accent: #d4af37;
   --accent-ink: #14120a;
   --ok: #5bb98c;
@@ -24,7 +24,7 @@
   --border: rgba(24, 24, 27, 0.1);
   --text-primary: #18181b;
   --text-secondary: #4e5058;
-  --text-muted: #71737c;
+  --text-muted: #62646d;
   --accent: #8c6a14;
   --accent-ink: #ffffff;
   --ok: #257953;
@@ -134,7 +134,8 @@ body {
 }
 
 .sidebar-footer {
-  display: flex;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
   gap: 8px;
   margin-top: auto;
   padding-top: 12px;
@@ -453,7 +454,7 @@ textarea:focus-visible {
 
 @media (max-width: 900px) {
   .app-shell {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     padding: 12px;
   }
   .sidebar {
@@ -461,8 +462,14 @@ textarea:focus-visible {
   }
   .nav-list {
     flex-direction: row;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: thin;
   }
+  .nav-item { flex: 0 0 auto; white-space: nowrap; }
+  .sidebar-footer { grid-template-columns: repeat(3, auto); justify-content: start; }
+  .sidebar-footer .pwa-status { display: none; }
+  .sidebar-footer #installAppBtn:not([hidden]) { grid-column: auto; }
   .stats-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -477,3 +484,7 @@ textarea:focus-visible {
     width: 100%;
   }
 }
+
+.sidebar-footer > * { min-width: 0; }
+.sidebar-footer .pwa-status { grid-column: 1 / -1; }
+.sidebar-footer #installAppBtn:not([hidden]) { grid-column: 1 / -1; }

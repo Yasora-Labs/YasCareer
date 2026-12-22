@@ -1,4 +1,4 @@
-const CACHE_NAME = "yascareer-shell-v1";
+const CACHE_NAME = "yascareer-shell-v2";
 const SHELL_ASSETS = [
   "/",
   "/manifest.webmanifest",
@@ -85,16 +85,15 @@ self.addEventListener("fetch", (event) => {
 
   event.respondWith(
     caches.match(request).then((cached) => {
-      if (cached) {
-        return cached;
-      }
-      return fetch(request).then((response) => {
+      // stale-while-revalidate: serve cache fast, refresh it so upgrades reach users
+      const network = fetch(request).then((response) => {
         if (response.ok) {
           const copy = response.clone();
           caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
         }
         return response;
       });
+      return cached || network;
     })
   );
 });
