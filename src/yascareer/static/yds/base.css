@@ -1,0 +1,50 @@
+/* Yasora Jasmine Glass: base layer. Requires dist/css/tokens.css and src/fonts/fonts.css. API: --yas-* variables, .yas-* classes, [data-theme|data-glass|data-profile|dir]. */
+:root {
+  --yas-glass-bg: var(--yas-color-glass-balanced);
+  --yas-glass-blur: var(--yas-glass-blur-balanced);
+  --yas-glass-sat: var(--yas-glass-saturate-balanced);
+  --yas-ring: var(--yas-size-focus-ring);
+  --yas-target: var(--yas-size-target-min);
+  color-scheme: dark light;
+}
+[data-theme="dark"] { color-scheme: dark; }
+[data-theme="light"] { color-scheme: light; }
+[data-glass="subtle"] { --yas-glass-bg: var(--yas-color-glass-subtle); --yas-glass-blur: var(--yas-glass-blur-subtle); --yas-glass-sat: var(--yas-glass-saturate-subtle); }
+[data-glass="strong"] { --yas-glass-bg: var(--yas-color-glass-strong); --yas-glass-blur: var(--yas-glass-blur-strong); --yas-glass-sat: var(--yas-glass-saturate-strong); }
+/* Solid fallback: explicit, TV profile (blur is too costly at 10-foot), unsupported browsers, reduced transparency. */
+[data-glass="solid"], [data-profile="tv"] { --yas-glass-bg: var(--yas-color-glass-solid); --yas-glass-blur: 0px; --yas-glass-sat: 1; }
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  :root { --yas-glass-bg: var(--yas-color-glass-solid); }
+}
+@media (prefers-reduced-transparency: reduce) {
+  :root { --yas-glass-bg: var(--yas-color-glass-solid); --yas-glass-blur: 0px; --yas-glass-sat: 1; }
+}
+/* TV 10-foot profile: larger type, targets and focus ring. */
+[data-profile="tv"] { --yas-target: var(--yas-size-target-tv); --yas-ring: 4px; font-size: 1.5rem; }
+
+*, *::before, *::after { box-sizing: border-box; }
+body {
+  margin: 0; background: var(--yas-color-bg); color: var(--yas-color-text);
+  font-family: var(--yas-font-stack, system-ui, sans-serif); font-size: var(--yas-font-size-md); line-height: var(--yas-font-line-body);
+  font-synthesis: none; -webkit-font-smoothing: antialiased;
+}
+:lang(fa), :lang(ar) { font-family: 'Vazirmatn', var(--yas-font-stack, system-ui, sans-serif); }
+.yas-num { font-variant-numeric: tabular-nums; unicode-bidi: isolate; }
+h1, h2, h3 { line-height: var(--yas-font-line-tight); margin-block: 0 var(--yas-space-3); font-weight: var(--yas-font-weight-bold); }
+a { color: var(--yas-color-accent); }
+:focus-visible { outline: var(--yas-ring) solid var(--yas-color-focus); outline-offset: 2px; }
+[hidden] { display: none !important; }
+.yas-visually-hidden { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.yas-icon { inline-size: var(--yas-size-icon); block-size: var(--yas-size-icon); flex: none; }
+[dir="rtl"] .yas-icon[data-mirror="rtl"], [dir="rtl"] svg[data-mirror="rtl"] { transform: scaleX(-1); }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
+}
+@media (forced-colors: active) { :focus-visible { outline-color: Highlight; } .yas-btn, .yas-card { border: 1px solid CanvasText; } }
+
+/* Glass surface */
+.yas-glass, .yas-card--glass {
+  background: var(--yas-glass-bg); color: var(--yas-color-text); border: 1px solid var(--yas-color-glass-edge); border-radius: var(--yas-radius-lg);
+  -webkit-backdrop-filter: blur(var(--yas-glass-blur)) saturate(var(--yas-glass-sat));
+  backdrop-filter: blur(var(--yas-glass-blur)) saturate(var(--yas-glass-sat)); box-shadow: var(--yas-shadow-card);
+}

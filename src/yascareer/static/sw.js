@@ -1,8 +1,14 @@
-const CACHE_NAME = "yascareer-shell-v4";
+const CACHE_NAME = "yascareer-shell-v5";
 const SHELL_ASSETS = [
   "/",
   "/manifest.webmanifest",
   "/static/styles.css",
+  "/static/yds/tokens.css",
+  "/static/yds/fonts.css",
+  "/static/yds/base.css",
+  "/static/yds/products.css",
+  "/static/yds/inter-latin.woff2",
+  "/static/yds/inter-latin-ext.woff2",
   "/static/app.js",
   "/static/icons/icon.svg",
   "/static/icons/icon-192.png",

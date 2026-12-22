@@ -61,7 +61,7 @@ function applyThemeAndDir(theme, dir) {
   html.setAttribute("dir", dir);
   const themeMeta = document.querySelector('meta[name="theme-color"]');
   if (themeMeta) {
-    themeMeta.setAttribute("content", theme === "dark" ? "#111214" : "#f5f4ef");
+    themeMeta.setAttribute("content", theme === "dark" ? "#070707" : "#ffffff");
   }
   const themeBtn = document.getElementById("themeToggle");
   const dirBtn = document.getElementById("dirToggle");

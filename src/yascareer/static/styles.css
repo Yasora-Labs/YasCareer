@@ -1,36 +1,21 @@
+/* Tokens, glass, fonts and product accent come from vendored @yasora/design-system v0.4.0 (static/yds/).
+   App-local names below alias the --yas-* tokens; do not add colour constants here. */
 :root {
-  --bg: #111214;
-  --surface: rgba(26, 28, 32, 0.78);
-  --surface-solid: #181a1e;
-  --surface-hover: #21242a;
-  --border: rgba(244, 244, 245, 0.09);
-  --text-primary: #f3f3f1;
-  --text-secondary: #a8abb3;
-  --text-muted: #8a8e98;
-  --accent: #d4af37;
-  --accent-ink: #14120a;
-  --ok: #5bb98c;
-  --warn: #d49b42;
-  --err: #e06c75;
-  --radius: 12px;
-  --shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
-}
-
-[data-theme="light"] {
-  --bg: #f5f4ef;
-  --surface: rgba(255, 255, 255, 0.82);
-  --surface-solid: #ffffff;
-  --surface-hover: #efede6;
-  --border: rgba(24, 24, 27, 0.1);
-  --text-primary: #18181b;
-  --text-secondary: #4e5058;
-  --text-muted: #62646d;
-  --accent: #8c6a14;
-  --accent-ink: #ffffff;
-  --ok: #257953;
-  --warn: #9a6515;
-  --err: #b43c47;
-  --shadow: 0 8px 24px rgba(24, 24, 27, 0.06);
+  --bg: var(--yas-color-bg);
+  --surface: var(--yas-glass-bg);
+  --surface-solid: var(--yas-color-surface);
+  --surface-hover: var(--yas-color-surface-raised);
+  --border: var(--yas-color-border);
+  --text-primary: var(--yas-color-text);
+  --text-secondary: var(--yas-color-text-secondary);
+  --text-muted: var(--yas-color-text-muted);
+  --accent: var(--yas-color-accent);
+  --accent-ink: var(--yas-color-accent-ink);
+  --ok: var(--yas-color-ok);
+  --warn: var(--yas-color-warn);
+  --err: var(--yas-color-err);
+  --radius: var(--yas-radius-lg);
+  --shadow: var(--yas-shadow-card);
 }
 
 *,
@@ -41,7 +26,7 @@
 
 body {
   margin: 0;
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-family: var(--yas-font-stack);
   font-size: 14px;
   line-height: 1.5;
   color: var(--text-primary);
@@ -60,9 +45,9 @@ body {
 
 .glass-surface {
   background: var(--surface);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
-  border: 1px solid var(--border);
+  backdrop-filter: blur(var(--yas-glass-blur)) saturate(var(--yas-glass-sat));
+  -webkit-backdrop-filter: blur(var(--yas-glass-blur)) saturate(var(--yas-glass-sat));
+  border: 1px solid var(--yas-color-glass-edge);
   border-radius: var(--radius);
   box-shadow: var(--shadow);
 }
@@ -109,6 +94,7 @@ body {
 .nav-item {
   display: flex;
   align-items: center;
+  justify-content: flex-start;
   gap: 10px;
   height: 36px;
   padding: 0 12px;
@@ -334,7 +320,7 @@ button:focus-visible,
 input:focus-visible,
 select:focus-visible,
 textarea:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: var(--yas-ring) solid var(--yas-color-focus);
   outline-offset: 2px;
 }
 
@@ -497,8 +483,8 @@ textarea:focus-visible {
   z-index: 100;
   padding: 8px 14px;
   border-radius: 8px;
-  background: var(--accent, #c89b3c);
-  color: #181b21;
+  background: var(--accent);
+  color: var(--accent-ink);
   font-weight: 600;
 }
 .skip-link:focus { top: 8px; }
@@ -511,8 +497,8 @@ select { text-overflow: ellipsis; }
 .history { margin-top: 8px; }
 .history summary { cursor: pointer; min-height: 24px; }
 .history-list { margin: 8px 0 0; padding-inline-start: 20px; font-size: 13px; color: var(--text-secondary); }
-.reminder-overdue { color: #e5766b; border-color: currentColor; }
-.reminder-today { color: var(--accent, #c89b3c); border-color: currentColor; }
+.reminder-overdue { color: var(--err); border-color: currentColor; }
+.reminder-today { color: var(--accent); border-color: currentColor; }
 
 /* Touch targets: >= 44px on coarse pointers and phone widths (WCAG 2.5.8 target size). */
 @media (pointer: coarse), (max-width: 480px) {
