@@ -9,8 +9,9 @@ import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlparse
 
-from fastapi import Body, FastAPI, File, Form, HTTPException, Query, Request, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.background import BackgroundTask
@@ -44,7 +45,7 @@ from yascareer.backup import (
     update_settings,
 )
 from yascareer.browser_adapter import get_browser_engine_status
-from yascareer.cv_parser import extract_text_from_pdf, parse_cv_text
+from yascareer.cv_parser import PdfLimitError, extract_text_from_pdf, parse_cv_text
 from yascareer.db import (
     connect,
     get_db_path,
@@ -89,15 +90,34 @@ _SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
 
 def _allowed_hosts() -> set[str]:
     extra = os.environ.get("YASCAREER_ALLOWED_HOSTS", "")
-    base = {"127.0.0.1", "localhost", "[::1]", "testserver"}
+    base = {"127.0.0.1", "localhost", "[::1]"}
+    if os.environ.get("YASCAREER_TESTING") == "1":
+        base.add("testserver")
     return base | {h.strip().lower() for h in extra.split(",") if h.strip()}
 
 
 def _hostname(netloc: str) -> str:
     netloc = netloc.strip().lower()
     if netloc.startswith("["):
-        return netloc.split("]")[0] + "]"
-    return netloc.split(":")[0]
+        if "]" not in netloc:
+            return ""
+        return netloc.split("]", 1)[0] + "]"
+    return netloc.split(":", 1)[0]
+
+
+def _apply_security_headers(request: Request, response):
+    if request.url.path.startswith("/api/"):
+        response.headers["Cache-Control"] = "no-store"
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Referrer-Policy", "no-referrer")
+    response.headers.setdefault(
+        "Content-Security-Policy",
+        "default-src 'self'; script-src 'self'; style-src 'self'; "
+        "img-src 'self' data:; connect-src 'self'; font-src 'self'; "
+        "object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'",
+    )
+    return response
 
 
 def create_app(db_path: str | Path | None = None) -> FastAPI:
@@ -135,32 +155,36 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         allowed = _allowed_hosts()
         host = request.headers.get("host", "")
         if _hostname(host) not in allowed:
-            return JSONResponse({"detail": "Host not allowed"}, status_code=403)
+            return _apply_security_headers(
+                request, JSONResponse({"detail": "Host not allowed"}, status_code=403)
+            )
         if request.method not in _SAFE_METHODS:
             # CSRF guard: browsers always send Origin on cross-site writes.
             origin = request.headers.get("origin")
             if origin is not None:
-                o_host = origin.split("://", 1)[-1]
-                if o_host.lower() != host.lower() or _hostname(o_host) not in allowed:
-                    return JSONResponse({"detail": "Cross-origin request blocked"}, status_code=403)
+                parsed_origin = urlparse(origin)
+                if (
+                    parsed_origin.scheme not in ("http", "https")
+                    or not parsed_origin.netloc
+                    or parsed_origin.netloc.lower() != host.lower()
+                    or _hostname(parsed_origin.netloc) not in allowed
+                ):
+                    return _apply_security_headers(
+                        request,
+                        JSONResponse({"detail": "Cross-origin request blocked"}, status_code=403),
+                    )
             if request.headers.get("sec-fetch-site", "same-origin") == "cross-site":
-                return JSONResponse({"detail": "Cross-origin request blocked"}, status_code=403)
+                return _apply_security_headers(
+                    request,
+                    JSONResponse({"detail": "Cross-origin request blocked"}, status_code=403),
+                )
             length = request.headers.get("content-length")
             if length and length.isdigit() and int(length) > MAX_BODY_BYTES:
-                return JSONResponse({"detail": "Payload too large"}, status_code=413)
+                return _apply_security_headers(
+                    request, JSONResponse({"detail": "Payload too large"}, status_code=413)
+                )
         response = await call_next(request)
-        if request.url.path.startswith("/api/"):
-            response.headers["Cache-Control"] = "no-store"
-        response.headers.setdefault("X-Content-Type-Options", "nosniff")
-        response.headers.setdefault("X-Frame-Options", "DENY")
-        response.headers.setdefault("Referrer-Policy", "no-referrer")
-        response.headers.setdefault(
-            "Content-Security-Policy",
-            "default-src 'self'; script-src 'self'; style-src 'self'; "
-            "img-src 'self' data:; connect-src 'self'; font-src 'self'; "
-            "object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'",
-        )
-        return response
+        return _apply_security_headers(request, response)
 
     @app.get("/", include_in_schema=False)
     def index() -> FileResponse:
@@ -235,9 +259,20 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         )
 
     @app.post("/api/restore/json")
-    def api_restore_json(
-        payload: dict[str, Any] = Body(...), dry_run: bool = Query(default=False)
+    async def api_restore_json(
+        request: Request, dry_run: bool = Query(default=False)
     ) -> dict[str, Any]:
+        body = bytearray()
+        async for chunk in request.stream():
+            body.extend(chunk)
+            if len(body) > MAX_BODY_BYTES:
+                raise HTTPException(status_code=413, detail="Payload too large")
+        try:
+            payload = json.loads(bytes(body))
+        except (ValueError, UnicodeDecodeError) as exc:
+            raise HTTPException(status_code=400, detail="Invalid JSON backup payload") from exc
+        if not isinstance(payload, dict):
+            raise HTTPException(status_code=400, detail="Backup payload must be a JSON object")
         tables = ("profiles", "sources", "jobs", "applications", "interviews", "events")
         conn = app.state.db
         if dry_run:
@@ -334,8 +369,10 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             if filename.endswith(".pdf") or content[:4] == b"%PDF":
                 try:
                     raw_text = extract_text_from_pdf(content, max_pages=MAX_PDF_PAGES)
-                except ValueError as exc:
+                except PdfLimitError as exc:
                     raise HTTPException(status_code=413, detail=str(exc)) from exc
+                except ValueError as exc:
+                    raise HTTPException(status_code=400, detail=str(exc)) from exc
             else:
                 raw_text = content.decode("utf-8", errors="replace")
         elif text is not None:

@@ -88,6 +88,13 @@ def test_db_file_and_new_dir_permissions(tmp_path: Path) -> None:
         "http://10.0.0.5/x",
         "http://[::1]/x",
         "http://[::ffff:127.0.0.1]/x",
+        "http://[64:ff9b::127.0.0.1]/x",
+        "http://[64:ff9b::169.254.169.254]/x",
+        "http://[64:ff9b:1::1]/x",
+        "http://2130706433/x",
+        "http://0x7f000001/x",
+        "http://0177.0.0.1/x",
+        "http://127.1/x",
         "http://0.0.0.0/x",
         "file:///etc/passwd",
     ],
@@ -143,3 +150,75 @@ def test_frontend_has_no_unescaped_interpolation() -> None:
     assert blocks
     raw = re.findall(r"\$\{(?:item|iv|job|app|s)\.[a-z_]+\}", "\n".join(blocks))
     assert raw == [], f"unescaped dynamic values in app.js templates: {raw}"
+
+
+def test_origin_scheme_hostname_brackets_and_testserver_gate(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from yascareer.app import _allowed_hosts, _hostname
+
+    assert _hostname("[::1") == ""
+    assert _hostname("[::1]:8791") == "[::1]"
+    assert _hostname("127.0.0.1:8791") == "127.0.0.1"
+
+    bad_origin = client.post("/api/demo/load", headers={"origin": "ftp://testserver"})
+    assert bad_origin.status_code == 403
+    assert bad_origin.headers["cache-control"] == "no-store"
+    assert bad_origin.headers["x-content-type-options"] == "nosniff"
+
+    bad_host = client.get("/api/health", headers={"host": "[::1"})
+    assert bad_host.status_code == 403
+    assert bad_host.headers["cache-control"] == "no-store"
+
+    monkeypatch.delenv("YASCAREER_TESTING", raising=False)
+    assert "testserver" not in _allowed_hosts()
+    monkeypatch.setenv("YASCAREER_TESTING", "1")
+    assert "testserver" in _allowed_hosts()
+
+
+def test_early_413_and_streaming_restore_cap(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import yascareer.app as app_mod
+
+    big = client.post(
+        "/api/restore/json",
+        content=b"{}",
+        headers={"content-type": "application/json", "content-length": str(60 * 1024 * 1024)},
+    )
+    assert big.status_code == 413
+    assert big.headers["cache-control"] == "no-store"
+    assert big.headers["x-content-type-options"] == "nosniff"
+
+    # Simulate a body exceeding MAX_BODY_BYTES even when Content-Length is small/under-reported.
+    monkeypatch.setattr(app_mod, "MAX_BODY_BYTES", 32)
+    streamed = client.post(
+        "/api/restore/json",
+        content=b'{"x": "' + (b"a" * 64) + b'"}',
+        headers={"content-type": "application/json"},
+    )
+    assert streamed.status_code == 413
+    assert streamed.headers["cache-control"] == "no-store"
+
+
+def test_malformed_pdf_returns_400_and_text_cap() -> None:
+    from pypdf import PdfWriter
+
+    from yascareer.cv_parser import PdfLimitError, extract_text_from_pdf
+
+    with pytest.raises(ValueError) as exc_info:
+        extract_text_from_pdf(b"%PDF-not-a-valid-pdf")
+    assert not isinstance(exc_info.value, PdfLimitError)
+
+    w = PdfWriter()
+    w.add_blank_page(72, 72)
+    buf = io.BytesIO()
+    w.write(buf)
+    # Valid empty PDF with max_chars=-1 triggers PdfLimitError when checked
+    with pytest.raises(PdfLimitError):
+        extract_text_from_pdf(buf.getvalue(), max_chars=-1)
+
+
+def test_malformed_pdf_upload_returns_400(client: TestClient) -> None:
+    r = client.post("/api/profile/import-cv", files={"file": ("broken.pdf", b"%PDF-broken")})
+    assert r.status_code == 400

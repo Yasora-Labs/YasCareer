@@ -7,6 +7,7 @@ import re
 from dataclasses import dataclass
 
 from pypdf import PdfReader
+from pypdf.errors import PdfReadError
 
 # Curated technical and domain vocabulary matched strictly against CV text.
 KNOWN_SKILLS: tuple[str, ...] = (
@@ -92,13 +93,32 @@ class ParsedCV:
     headline: str
 
 
-def extract_text_from_pdf(data: bytes, max_pages: int = 100) -> str:
-    """Extract plain text from a local PDF byte buffer (bounded page count)."""
-    reader = PdfReader(io.BytesIO(data))
+class PdfLimitError(ValueError):
+    """Raised when a PDF exceeds page or extracted text limits."""
+
+
+MAX_PDF_CHARS = 1_000_000
+
+
+def extract_text_from_pdf(
+    data: bytes, max_pages: int = 100, max_chars: int = MAX_PDF_CHARS
+) -> str:
+    """Extract plain text from a local PDF byte buffer (bounded pages and chars)."""
+    try:
+        reader = PdfReader(io.BytesIO(data))
+    except PdfReadError as exc:
+        raise ValueError(f"Invalid PDF file: {exc}") from exc
     if len(reader.pages) > max_pages:
-        raise ValueError(f"PDF has more than {max_pages} pages")
-    pages = [page.extract_text() or "" for page in reader.pages]
-    return "\n".join(pages).strip()
+        raise PdfLimitError(f"PDF has more than {max_pages} pages")
+    parts: list[str] = []
+    total = 0
+    for page in reader.pages:
+        chunk = page.extract_text() or ""
+        total += len(chunk)
+        if total > max_chars:
+            raise PdfLimitError(f"Extracted PDF text exceeds {max_chars} characters")
+        parts.append(chunk)
+    return "\n".join(parts).strip()
 
 
 _ROLE_WORDS = re.compile(
