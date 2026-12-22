@@ -26,6 +26,7 @@ from yascareer.repository import (
     update_profile,
     upsert_jobs,
 )
+from yascareer.worker import QueueWorker
 
 STATIC_DIR = Path(__file__).parent / "static"
 
@@ -38,10 +39,14 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         conn = connect(db_path)
         run_migrations(conn)
         seed_defaults(conn)
+        worker = QueueWorker(conn)
+        worker.recover_crashed_jobs()
         app.state.db = conn
+        app.state.worker = worker
         try:
             yield
         finally:
+            await worker.stop_background_loop()
             conn.close()
 
     app = FastAPI(
@@ -194,6 +199,7 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                 limit=limit,
             )
             counts = upsert_jobs(conn, source_id, normalized)
+            app.state.worker._score_all_active()
             with conn:
                 conn.execute(
                     "UPDATE sources SET last_run_at = ?, last_status = 'ok', "
@@ -275,6 +281,65 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         if cur.rowcount == 0:
             raise HTTPException(status_code=404, detail="Job not found")
         return {"id": job_id, "shortlisted": shortlisted}
+
+    @app.post("/api/jobs/score")
+    def api_score_jobs() -> dict[str, int]:
+        scored = app.state.worker._score_all_active()
+        return {"scored": scored}
+
+    @app.get("/api/queue")
+    def api_list_queue() -> list[dict[str, Any]]:
+        rows = app.state.db.execute(
+            "SELECT * FROM queue_jobs ORDER BY id DESC LIMIT 50"
+        ).fetchall()
+        return [
+            {
+                "id": r["id"],
+                "source_id": r["source_id"],
+                "job_type": r["job_type"],
+                "status": r["status"],
+                "attempts": r["attempts"],
+                "max_attempts": r["max_attempts"],
+                "progress_current": r["progress_current"],
+                "progress_total": r["progress_total"],
+                "error_message": r["error_message"],
+                "created_at": r["created_at"],
+                "updated_at": r["updated_at"],
+            }
+            for r in rows
+        ]
+
+    @app.post("/api/queue/enqueue")
+    async def api_enqueue(
+        job_type: str = Query(default="fetch_source"),
+        source_id: int | None = Query(default=None),
+        run_now: bool = Query(default=False),
+    ) -> dict[str, Any]:
+        qid = app.state.worker.enqueue(job_type, source_id=source_id)
+        if run_now:
+            await app.state.worker.run_pending_once()
+        return {"queue_id": qid}
+
+    @app.post("/api/queue/{queue_id}/pause")
+    def api_pause_queue(queue_id: int) -> dict[str, Any]:
+        ok = app.state.worker.pause(queue_id)
+        if not ok:
+            raise HTTPException(status_code=404, detail="Queue job not pauseable")
+        return {"id": queue_id, "status": "paused"}
+
+    @app.post("/api/queue/{queue_id}/resume")
+    def api_resume_queue(queue_id: int) -> dict[str, Any]:
+        ok = app.state.worker.resume(queue_id)
+        if not ok:
+            raise HTTPException(status_code=404, detail="Queue job not paused")
+        return {"id": queue_id, "status": "pending"}
+
+    @app.post("/api/queue/{queue_id}/cancel")
+    def api_cancel_queue(queue_id: int) -> dict[str, Any]:
+        ok = app.state.worker.cancel(queue_id)
+        if not ok:
+            raise HTTPException(status_code=404, detail="Queue job not cancellable")
+        return {"id": queue_id, "status": "cancelled"}
 
     return app
 
