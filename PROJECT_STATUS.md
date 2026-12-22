@@ -1,9 +1,12 @@
 # Project status
 Date: 2026-12-22
-Stage: planning only; owner has deferred implementation.
+Stage: MVP implemented (M0–M4 verified locally; private repo pending final release gate).
 
-Research: JobSync and ApplyPack are candidate foundations, Obscura is the browser candidate. No local installation or comparative benchmark is yet completed.
+Completed:
+- **M0:** Upstream audit (`Gsync/jobsync`, `applypack/applypack`, `h4ckf0r0day/obscura`), `docs/ADR-001-foundation.md`, `pyproject.toml`, CI workflow, smoke test.
+- **M1:** SQLite schema + migrations, factual CV parser, Arbeitnow/Remotive/Greenhouse authorized adapters, FastAPI app (`127.0.0.1:8780`), jasmine Glass UI.
+- **M2:** Bounded async `QueueWorker` (pause/resume/cancel/crash recovery), deterministic explainable scoring, opt-in local Ollama adapter.
+- **M3:** Application workspace, factual CV/cover letter drafts, Markdown export, interview schedule, manual email import, hard confirmation gate (`CONFIRM SEND`).
+- **M4:** Comprehensive test suite, synthetic demo loader, `run.sh`, `TOOLCHAIN.md`, `docs/THREAT_MODEL.md`, `THIRD_PARTY_NOTICES.md`.
 
-Next owner gate: authorize isolated upstream evaluation. Record exact baseline revisions before any implementation.
-
-Portfolio: do not list as a completed product. Mahdieh's MarketPulse AI and CareerPulse AI remain separate.
+Portfolio: Mahdieh's MarketPulse AI and CareerPulse AI remain separate.

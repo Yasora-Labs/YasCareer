@@ -2,26 +2,39 @@
 
 Discover. Match. Apply.
 
-A proposed independent, open-source, local-first job-search and application assistant from Yasora Labs.
+An independent, open-source, local-first job discovery, explainable matching, and application workspace from Yasora Labs.
 
-**Status:** planning / repository bootstrap. No implemented features, benchmark results, or releases are asserted yet.
+**Status:** MVP implemented (M0–M4). Localhost-only (`127.0.0.1:8780`), SQLite-backed, zero paid APIs required.
 
-## Goals
-- Discover jobs from authorized sources and company career pages; prioritize verified, current vacancies.
-- Match factual CV information to configurable criteria, prepare applications and track interviews.
-- Run a lightweight background browser worker without taking focus from the user.
-- Provide a shared responsive Glass UI with Yasora Labs' jasmine brand.
+## Quick Start
 
-## Project references
-- Proposed canonical repository: https://github.com/Yasora-Labs/YasCareer
-- Candidate upstream: https://github.com/Gsync/jobsync (MIT, subject to pinned revision/license audit).
-- Alternative upstream: https://github.com/applypack/applypack (MIT, subject to audit).
-- Browser candidate: https://github.com/h4ckf0r0day/obscura (Apache-2.0).
-- Related tools: Playwright, Ollama, RTK, Context7, Unslop.
+```bash
+# 1. Install dependencies
+uv sync --dev
 
-CareerPulse AI and MarketPulse AI are separate projects belonging to Mahdieh; no code, data or attribution is assumed transferable.
+# 2. (Optional) Load synthetic demo data (zero real personal data)
+uv run python -m yascareer.demo
 
-See [architecture](docs/ARCHITECTURE.md), [roadmap](docs/ROADMAP.md), [security](SECURITY.md), [development policy](AGENTS.md), and [handoff](CLAUDE_PROMPT.md).
+# 3. Launch local server on http://127.0.0.1:8780
+./run.sh
+# or: uv run yascareer
+```
 
-## Licensing
-The planning documents may be used for YasCareer. Before incorporating upstream software, record its exact revision, license, third-party notices and compatibility. Do not select or claim a final application license until this review is complete.
+## Key Capabilities
+- **Local-first persistence:** SQLite (`WAL` mode) with forward SQL migrations in `src/yascareer/migrations/`.
+- **Factual CV import:** Local PDF/text extraction (`pypdf`) into a user-editable profile. Never invents skills or claims.
+- **Authorized job feeds:** Public JSON adapters for Arbeitnow, Remotive, and Greenhouse boards with rate limits, retries, canonical URL normalization, and cross-source deduplication.
+- **Bounded background worker:** Pause, resume, cancel, retry backoff, and crash recovery.
+- **Explainable scoring:** Deterministic 0–100 score with per-criterion breakdown, user-adjustable weights, and clear separation between missing data (e.g., undisclosed salary) and explicit rejection.
+- **Application workspace & confirmation gate:** Factual CV/cover letter drafts, Markdown export, interview schedule, manual email classification, and a server-enforced confirmation gate (`CONFIRM SEND`) before marking any application as sent.
+- **Opt-in local AI:** Ollama adapter (`YASCAREER_OLLAMA_ENABLED=1`) disabled by default.
+- **Jasmine Glass UI:** Responsive dark/light theme, RTL/LTR toggle, zero-build static assets.
+
+## Verification
+
+```bash
+uv run ruff check src tests
+uv run pytest -q
+```
+
+See [ADR-001](docs/ADR-001-foundation.md), [architecture](docs/ARCHITECTURE.md), [threat model](docs/THREAT_MODEL.md), [security](SECURITY.md), [toolchain](TOOLCHAIN.md), and [third-party notices](THIRD_PARTY_NOTICES.md).
