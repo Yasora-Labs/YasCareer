@@ -1,0 +1,4 @@
+- [ ] `uv run pytest -q` passes
+- [ ] Tests added for the change
+- [ ] Only synthetic data; no secrets
+- [ ] Docs/CHANGELOG updated if user-visible

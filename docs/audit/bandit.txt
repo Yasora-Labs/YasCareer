@@ -1,0 +1,40 @@
+107	    with conn:
+108	        conn.execute(f"UPDATE profiles SET {set_clause} WHERE id = ?", values)
+109	        record_event(conn, "profile", pid, "profile_updated", "Candidate profile updated")
+
+--------------------------------------------------
+>> Issue: [B608:hardcoded_sql_expressions] Possible SQL injection vector through string-based query construction.
+   Severity: Medium   Confidence: Low
+   CWE: CWE-89 (https://cwe.mitre.org/data/definitions/89.html)
+   More Info: https://bandit.readthedocs.io/en/1.9.4/plugins/b608_hardcoded_sql_expressions.html
+   Location: src/yascareer/repository.py:296:14
+295	    where = ("WHERE " + " AND ".join(clauses)) if clauses else ""
+296	    sql = f"""
+297	        SELECT j.*, s.name AS source_name
+298	        FROM jobs j
+299	        LEFT JOIN sources s ON s.id = j.source_id
+300	        {where}
+301	        ORDER BY COALESCE(j.score, -1) DESC, j.discovered_at DESC, j.id DESC
+302	        LIMIT ? OFFSET ?
+303	    """
+304	    params.extend([limit, offset])
+
+--------------------------------------------------
+
+Code scanned:
+	Total lines of code: 3043
+	Total lines skipped (#nosec): 0
+	Total potential issues skipped due to specifically being disabled (e.g., #nosec BXXX): 0
+
+Run metrics:
+	Total issues (by severity):
+		Undefined: 0
+		Low: 1
+		Medium: 8
+		High: 0
+	Total issues (by confidence):
+		Undefined: 0
+		Low: 1
+		Medium: 7
+		High: 1
+Files skipped (0):
