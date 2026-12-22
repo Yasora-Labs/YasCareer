@@ -43,6 +43,21 @@ class SourceCreate(BaseModel):
     enabled: bool = True
 
 
+class SourceUpdate(BaseModel):
+    name: str | None = None
+    config: dict[str, Any] | None = None
+    rate_limit_seconds: float | None = None
+    enabled: bool | None = None
+
+
+class SettingsUpdate(BaseModel):
+    theme: str | None = None
+    dir: str | None = None
+    default_sync_limit: int | None = None
+    auto_score_on_sync: bool | None = None
+    onboarding_dismissed: bool | None = None
+
+
 class ApplicationCreate(BaseModel):
     job_id: int
     notes: str = ""
@@ -53,6 +68,8 @@ class ApplicationUpdate(BaseModel):
     cv_draft: str | None = None
     cover_letter_draft: str | None = None
     notes: str | None = None
+    follow_up_date: str | None = None
+    response_notes: str | None = None
 
 
 class ApplicationSubmitRequest(BaseModel):
@@ -66,6 +83,12 @@ class InterviewCreate(BaseModel):
     interview_type: str = "screening"
     location_or_link: str = ""
     notes: str = ""
+
+
+class InterviewUpdate(BaseModel):
+    status: str | None = None
+    scheduled_for: str | None = None
+    notes: str | None = None
 
 
 class EmailImportRequest(BaseModel):

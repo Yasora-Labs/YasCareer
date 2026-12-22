@@ -131,6 +131,8 @@ def get_application(conn: sqlite3.Connection, app_id: int) -> dict[str, Any]:
         "cv_draft": row["cv_draft"],
         "cover_letter_draft": row["cover_letter_draft"],
         "notes": row["notes"],
+        "follow_up_date": row["follow_up_date"] if "follow_up_date" in row.keys() else None,
+        "response_notes": row["response_notes"] if "response_notes" in row.keys() else "",
         "confirmation_required": bool(row["confirmation_required"]),
         "confirmed_by_user": bool(row["confirmed_by_user"]),
         "confirmation_receipt": row["confirmation_receipt"],
@@ -167,7 +169,14 @@ def update_application(
             )
 
     mapping: dict[str, Any] = {}
-    for field in ("stage", "cv_draft", "cover_letter_draft", "notes"):
+    for field in (
+        "stage",
+        "cv_draft",
+        "cover_letter_draft",
+        "notes",
+        "follow_up_date",
+        "response_notes",
+    ):
         if field in updates and updates[field] is not None:
             mapping[field] = updates[field]
     if not mapping:
@@ -222,10 +231,14 @@ def submit_application_with_confirmation(
 def export_application_markdown(conn: sqlite3.Connection, app_id: int) -> str:
     app_obj = get_application(conn, app_id)
     receipt = app_obj["confirmation_receipt"] or "Pending user confirmation"
+    follow_up = app_obj.get("follow_up_date") or "None"
+    resp_notes = app_obj.get("response_notes") or "None"
     return (
         f"# Application Pack: {app_obj['job_title']} at {app_obj['job_company']}\n"
         f"- Canonical URL: {app_obj['job_url']}\n"
         f"- Stage: {app_obj['stage']}\n"
+        f"- Follow-up Date: {follow_up}\n"
+        f"- Response Notes: {resp_notes}\n"
         f"- Confirmation Receipt: {receipt}\n\n"
         f"## Factual CV Draft\n\n{app_obj['cv_draft']}\n\n"
         f"## Cover Letter Draft\n\n{app_obj['cover_letter_draft']}\n"

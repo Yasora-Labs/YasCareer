@@ -1,6 +1,6 @@
 # Project status
 Date: 2026-12-22
-Stage: MVP implemented (M0–M4 verified locally; private repo pending final release gate).
+Stage: MVP + Product Completion verified locally (M0–M5; private repo pending owner review).
 
 Completed:
 - **M0:** Upstream audit (`Gsync/jobsync`, `applypack/applypack`, `h4ckf0r0day/obscura`), `docs/ADR-001-foundation.md`, `pyproject.toml`, CI workflow, smoke test.
@@ -8,5 +8,6 @@ Completed:
 - **M2:** Bounded async `QueueWorker` (pause/resume/cancel/crash recovery), deterministic explainable scoring, opt-in local Ollama adapter.
 - **M3:** Application workspace, factual CV/cover letter drafts, Markdown export, interview schedule, manual email import, hard confirmation gate (`CONFIRM SEND`).
 - **M4:** Comprehensive test suite, synthetic demo loader, `run.sh`, `TOOLCHAIN.md`, `docs/THREAT_MODEL.md`, `THIRD_PARTY_NOTICES.md`.
+- **M5:** First-run onboarding, persistent SQLite settings, JSON/SQLite backup & restore, CSV/JSON exports, source validation/toggle, response/rejection & follow-up tracking, `docs/PLATFORM_STRATEGY.md`, and live Orca browser QA.
 
 Portfolio: Mahdieh's MarketPulse AI and CareerPulse AI remain separate.

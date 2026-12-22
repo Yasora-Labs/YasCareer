@@ -26,9 +26,10 @@ uv run python -m yascareer.demo
 - **Authorized job feeds:** Public JSON adapters for Arbeitnow, Remotive, and Greenhouse boards with rate limits, retries, canonical URL normalization, and cross-source deduplication.
 - **Bounded background worker:** Pause, resume, cancel, retry backoff, and crash recovery.
 - **Explainable scoring:** Deterministic 0–100 score with per-criterion breakdown, user-adjustable weights, and clear separation between missing data (e.g., undisclosed salary) and explicit rejection.
-- **Application workspace & confirmation gate:** Factual CV/cover letter drafts, Markdown export, interview schedule, manual email classification, and a server-enforced confirmation gate (`CONFIRM SEND`) before marking any application as sent.
+- **Application workspace & confirmation gate:** Factual CV/cover letter drafts, Markdown export, stage/follow-up/rejection tracking, interview schedule, manual email classification, and a server-enforced confirmation gate (`CONFIRM SEND`) before marking any application as sent.
+- **Settings, backup & exports:** Persistent dark/light theme and RTL/LTR direction in SQLite, JSON and SQLite binary backups, JSON restore, and CSV/JSON exports for jobs and applications.
 - **Opt-in local AI:** Ollama adapter (`YASCAREER_OLLAMA_ENABLED=1`) disabled by default.
-- **Jasmine Glass UI:** Responsive dark/light theme, RTL/LTR toggle, zero-build static assets.
+- **Jasmine Glass UI:** Responsive dark/light theme, RTL/LTR toggle, first-run onboarding, accessible dialogs (`Esc` to close), zero-build static assets.
 
 ## Verification
 
@@ -37,4 +38,4 @@ uv run ruff check src tests
 uv run pytest -q
 ```
 
-See [ADR-001](docs/ADR-001-foundation.md), [architecture](docs/ARCHITECTURE.md), [threat model](docs/THREAT_MODEL.md), [security](SECURITY.md), [toolchain](TOOLCHAIN.md), and [third-party notices](THIRD_PARTY_NOTICES.md).
+See [ADR-001](docs/ADR-001-foundation.md), [architecture](docs/ARCHITECTURE.md), [platform strategy](docs/PLATFORM_STRATEGY.md), [threat model](docs/THREAT_MODEL.md), [security](SECURITY.md), [toolchain](TOOLCHAIN.md), and [third-party notices](THIRD_PARTY_NOTICES.md).

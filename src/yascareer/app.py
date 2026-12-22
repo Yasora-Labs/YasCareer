@@ -3,16 +3,24 @@
 from __future__ import annotations
 
 import json
+import os
+import tempfile
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, File, Form, HTTPException, Query, UploadFile
-from fastapi.responses import FileResponse, PlainTextResponse
+from fastapi import Body, FastAPI, File, Form, HTTPException, Query, UploadFile
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.background import BackgroundTask
 
 from yascareer import __version__
-from yascareer.adapters import BlockedSourceError, fetch_source_jobs
+from yascareer.adapters import (
+    BlockedSourceError,
+    fetch_source_jobs,
+    resolve_source_url,
+    validate_source_connection,
+)
 from yascareer.applications import (
     ConfirmationRequiredError,
     create_application,
@@ -23,17 +31,32 @@ from yascareer.applications import (
     submit_application_with_confirmation,
     update_application,
 )
+from yascareer.backup import (
+    create_sqlite_backup_file,
+    export_applications_csv,
+    export_applications_json,
+    export_backup_json,
+    export_jobs_csv,
+    export_jobs_json,
+    get_settings,
+    restore_backup_json,
+    update_settings,
+)
 from yascareer.cv_parser import extract_text_from_pdf, parse_cv_text
 from yascareer.db import connect, redact_sensitive, run_migrations, seed_defaults, utc_now
+from yascareer.demo import load_synthetic_demo_into_conn
 from yascareer.models import (
     ApplicationCreate,
     ApplicationSubmitRequest,
     ApplicationUpdate,
     EmailImportRequest,
     InterviewCreate,
+    InterviewUpdate,
     ProfileUpdate,
     SearchProfileCreate,
+    SettingsUpdate,
     SourceCreate,
+    SourceUpdate,
 )
 from yascareer.repository import (
     get_dashboard_stats,
@@ -89,6 +112,81 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
     @app.get("/api/stats")
     def stats() -> dict[str, int]:
         return get_dashboard_stats(app.state.db)
+
+    @app.get("/api/settings")
+    def api_get_settings() -> dict[str, Any]:
+        return get_settings(app.state.db)
+
+    @app.put("/api/settings")
+    def api_update_settings(payload: SettingsUpdate) -> dict[str, Any]:
+        try:
+            return update_settings(app.state.db, payload.model_dump())
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.post("/api/demo/load")
+    def api_load_demo() -> dict[str, int]:
+        return load_synthetic_demo_into_conn(app.state.db)
+
+    @app.get("/api/backup/json")
+    def api_backup_json() -> JSONResponse:
+        data = export_backup_json(app.state.db)
+        return JSONResponse(
+            content=data,
+            headers={"Content-Disposition": 'attachment; filename="yascareer-backup.json"'},
+        )
+
+    @app.get("/api/backup/sqlite")
+    def api_backup_sqlite() -> FileResponse:
+        fd, tmp_name = tempfile.mkstemp(prefix="yascareer-backup-", suffix=".db")
+        os.close(fd)
+        tmp_path = Path(tmp_name)
+        create_sqlite_backup_file(app.state.db, tmp_path)
+        return FileResponse(
+            path=tmp_path,
+            media_type="application/x-sqlite3",
+            filename="yascareer-backup.db",
+            background=BackgroundTask(lambda p=tmp_path: p.unlink(missing_ok=True)),
+        )
+
+    @app.post("/api/restore/json")
+    def api_restore_json(payload: dict[str, Any] = Body(...)) -> dict[str, int]:
+        try:
+            return restore_backup_json(app.state.db, payload)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.get("/api/export/jobs.csv", response_class=PlainTextResponse)
+    def api_export_jobs_csv() -> PlainTextResponse:
+        csv_text = export_jobs_csv(app.state.db)
+        return PlainTextResponse(
+            content=csv_text,
+            media_type="text/csv; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="yascareer-jobs.csv"'},
+        )
+
+    @app.get("/api/export/jobs.json")
+    def api_export_jobs_json() -> JSONResponse:
+        return JSONResponse(
+            content=export_jobs_json(app.state.db),
+            headers={"Content-Disposition": 'attachment; filename="yascareer-jobs.json"'},
+        )
+
+    @app.get("/api/export/applications.csv", response_class=PlainTextResponse)
+    def api_export_applications_csv() -> PlainTextResponse:
+        csv_text = export_applications_csv(app.state.db)
+        return PlainTextResponse(
+            content=csv_text,
+            media_type="text/csv; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="yascareer-applications.csv"'},
+        )
+
+    @app.get("/api/export/applications.json")
+    def api_export_applications_json() -> JSONResponse:
+        return JSONResponse(
+            content=export_applications_json(app.state.db),
+            headers={"Content-Disposition": 'attachment; filename="yascareer-applications.json"'},
+        )
 
     @app.get("/api/profile")
     def api_get_profile() -> dict[str, Any]:
@@ -177,6 +275,13 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
 
     @app.post("/api/sources")
     def api_create_source(payload: SourceCreate) -> dict[str, Any]:
+        try:
+            resolve_source_url(payload.adapter_type, payload.config)
+        except BlockedSourceError as exc:
+            raise HTTPException(status_code=403, detail=redact_sensitive(str(exc))) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=redact_sensitive(str(exc))) from exc
+
         conn = app.state.db
         now = utc_now()
         with conn:
@@ -198,6 +303,75 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                 ),
             )
         return {"id": cur.lastrowid, "name": payload.name}
+
+    @app.patch("/api/sources/{source_id}")
+    def api_update_source(source_id: int, payload: SourceUpdate) -> dict[str, Any]:
+        conn = app.state.db
+        row = conn.execute("SELECT * FROM sources WHERE id = ?", (source_id,)).fetchone()
+        if row is None:
+            raise HTTPException(status_code=404, detail="Source not found")
+        updates: dict[str, Any] = {}
+        if payload.name is not None:
+            updates["name"] = payload.name
+        if payload.config is not None:
+            try:
+                resolve_source_url(row["adapter_type"], payload.config)
+            except BlockedSourceError as exc:
+                raise HTTPException(status_code=403, detail=redact_sensitive(str(exc))) from exc
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail=redact_sensitive(str(exc))) from exc
+            updates["config_json"] = json.dumps(payload.config)
+        if payload.rate_limit_seconds is not None:
+            updates["rate_limit_seconds"] = max(0.5, payload.rate_limit_seconds)
+        if payload.enabled is not None:
+            updates["enabled"] = 1 if payload.enabled else 0
+        if updates:
+            updates["updated_at"] = utc_now()
+            set_clause = ", ".join(f"{k} = ?" for k in updates)
+            with conn:
+                conn.execute(
+                    f"UPDATE sources SET {set_clause} WHERE id = ?",
+                    list(updates.values()) + [source_id],
+                )
+        updated = conn.execute("SELECT * FROM sources WHERE id = ?", (source_id,)).fetchone()
+        return {
+            "id": updated["id"],
+            "name": updated["name"],
+            "enabled": bool(updated["enabled"]),
+            "rate_limit_seconds": updated["rate_limit_seconds"],
+        }
+
+    @app.delete("/api/sources/{source_id}")
+    def api_delete_source(source_id: int) -> dict[str, Any]:
+        conn = app.state.db
+        with conn:
+            cur = conn.execute("DELETE FROM sources WHERE id = ?", (source_id,))
+        if cur.rowcount == 0:
+            raise HTTPException(status_code=404, detail="Source not found")
+        return {"deleted": source_id}
+
+    @app.post("/api/sources/{source_id}/validate")
+    async def api_validate_source(source_id: int) -> dict[str, Any]:
+        conn = app.state.db
+        row = conn.execute("SELECT * FROM sources WHERE id = ?", (source_id,)).fetchone()
+        if row is None:
+            raise HTTPException(status_code=404, detail="Source not found")
+        config = json.loads(row["config_json"] or "{}")
+        result = await validate_source_connection(row["adapter_type"], config)
+        now = utc_now()
+        with conn:
+            conn.execute(
+                "UPDATE sources SET last_run_at = ?, last_status = ?, "
+                "last_error = ?, updated_at = ? WHERE id = ?",
+                (
+                    now,
+                    result["status"],
+                    None if result["ok"] else result["message"],
+                    now,
+                    source_id,
+                ),
+            )
+        return {"source_id": source_id, **result}
 
     @app.post("/api/sources/{source_id}/sync")
     async def api_sync_source(
@@ -422,6 +596,11 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
     @app.post("/api/interviews")
     def api_create_interview(payload: InterviewCreate) -> dict[str, Any]:
         conn = app.state.db
+        app_row = conn.execute(
+            "SELECT id FROM applications WHERE id = ?", (payload.application_id,)
+        ).fetchone()
+        if app_row is None:
+            raise HTTPException(status_code=404, detail="Application not found")
         now = utc_now()
         with conn:
             cur = conn.execute(
@@ -441,6 +620,33 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                 ),
             )
         return {"id": cur.lastrowid, "status": "scheduled"}
+
+    @app.patch("/api/interviews/{interview_id}")
+    def api_update_interview(interview_id: int, payload: InterviewUpdate) -> dict[str, Any]:
+        conn = app.state.db
+        row = conn.execute("SELECT * FROM interviews WHERE id = ?", (interview_id,)).fetchone()
+        if row is None:
+            raise HTTPException(status_code=404, detail="Interview not found")
+        updates: dict[str, Any] = {}
+        if payload.status is not None:
+            if payload.status not in ("scheduled", "completed", "cancelled"):
+                raise HTTPException(status_code=400, detail="Invalid interview status")
+            updates["status"] = payload.status
+        if payload.scheduled_for is not None:
+            updates["scheduled_for"] = payload.scheduled_for
+        if payload.notes is not None:
+            updates["notes"] = payload.notes
+        if updates:
+            set_clause = ", ".join(f"{k} = ?" for k in updates)
+            with conn:
+                conn.execute(
+                    f"UPDATE interviews SET {set_clause} WHERE id = ?",
+                    list(updates.values()) + [interview_id],
+                )
+        updated = conn.execute(
+            "SELECT * FROM interviews WHERE id = ?", (interview_id,)
+        ).fetchone()
+        return dict(updated)
 
     @app.post("/api/emails/import")
     def api_import_email(payload: EmailImportRequest) -> dict[str, Any]:

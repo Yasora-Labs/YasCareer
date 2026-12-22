@@ -1,6 +1,14 @@
 const state = {
   view: "discover",
   sources: [],
+  settings: {
+    theme: "dark",
+    dir: "ltr",
+    default_sync_limit: 25,
+    auto_score_on_sync: true,
+    onboarding_dismissed: false,
+  },
+  profile: null,
 };
 
 async function api(path, options = {}) {
@@ -12,9 +20,79 @@ async function api(path, options = {}) {
   return res.json();
 }
 
-function setStatus(id, text) {
+function setStatus(id, text, isError = false) {
   const el = document.getElementById(id);
-  if (el) el.textContent = text;
+  if (!el) return;
+  el.textContent = text;
+  el.classList.toggle("text-err", isError);
+}
+
+function applyThemeAndDir(theme, dir) {
+  const html = document.documentElement;
+  html.setAttribute("data-theme", theme);
+  html.setAttribute("dir", dir);
+  const themeBtn = document.getElementById("themeToggle");
+  const dirBtn = document.getElementById("dirToggle");
+  if (themeBtn) themeBtn.textContent = `Theme: ${theme === "dark" ? "Dark" : "Light"}`;
+  if (dirBtn) dirBtn.textContent = `Dir: ${dir.toUpperCase()}`;
+  const setTheme = document.getElementById("setTheme");
+  const setDir = document.getElementById("setDir");
+  if (setTheme) setTheme.value = theme;
+  if (setDir) setDir.value = dir;
+  try {
+    localStorage.setItem("yascareer_theme", theme);
+    localStorage.setItem("yascareer_dir", dir);
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+async function persistSettings(partial) {
+  const updated = await api("/api/settings", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(partial),
+  });
+  state.settings = updated;
+  applyThemeAndDir(updated.theme, updated.dir);
+  const limitInput = document.getElementById("setSyncLimit");
+  const autoScore = document.getElementById("setAutoScore");
+  if (limitInput) limitInput.value = updated.default_sync_limit;
+  if (autoScore) autoScore.value = String(updated.auto_score_on_sync);
+  return updated;
+}
+
+async function loadSettings() {
+  try {
+    const s = await api("/api/settings");
+    state.settings = s;
+    applyThemeAndDir(s.theme, s.dir);
+    const limitInput = document.getElementById("setSyncLimit");
+    const autoScore = document.getElementById("setAutoScore");
+    if (limitInput) limitInput.value = s.default_sync_limit;
+    if (autoScore) autoScore.value = String(s.auto_score_on_sync);
+  } catch {
+    // Fallback to localStorage if API unreachable
+    const theme = localStorage.getItem("yascareer_theme") || "dark";
+    const dir = localStorage.getItem("yascareer_dir") || "ltr";
+    applyThemeAndDir(theme, dir);
+  }
+}
+
+function updateOfflineBanner() {
+  const banner = document.getElementById("offlineBanner");
+  if (!banner) return;
+  banner.hidden = navigator.onLine !== false;
+}
+
+function updateOnboardingVisibility(stats) {
+  const card = document.getElementById("onboardingCard");
+  if (!card) return;
+  const hasJobs = (stats?.total_jobs || 0) > 0;
+  const hasProfileData =
+    Boolean(state.profile?.has_cv_text) || (state.profile?.skills?.length || 0) > 0;
+  const dismissed = Boolean(state.settings?.onboarding_dismissed);
+  card.hidden = hasJobs || hasProfileData || dismissed;
 }
 
 async function refreshStats() {
@@ -23,9 +101,72 @@ async function refreshStats() {
   document.getElementById("statShortlisted").textContent = s.shortlisted_jobs;
   document.getElementById("statDuplicates").textContent = s.duplicate_jobs;
   document.getElementById("statApps").textContent = s.applications_total;
+  updateOnboardingVisibility(s);
+  return s;
+}
+
+function openJobDialog(job) {
+  const dialog = document.getElementById("detailDialog");
+  const titleEl = document.getElementById("dialogTitle");
+  const bodyEl = document.getElementById("dialogBody");
+  if (!dialog || !titleEl || !bodyEl) return;
+
+  titleEl.textContent = `${job.title} — ${job.company}`;
+  bodyEl.innerHTML = "";
+
+  const meta = document.createElement("div");
+  meta.className = "job-meta";
+  meta.textContent = `${job.location || "Location unspecified"} · ${job.work_model} · Canonical: ${job.canonical_url}`;
+  bodyEl.appendChild(meta);
+
+  if (job.score_breakdown && typeof job.score_breakdown === "object") {
+    const bdTitle = document.createElement("strong");
+    bdTitle.textContent = `Match breakdown (${Math.round(job.score || 0)}% · ${job.score_breakdown.verdict || ""})`;
+    bodyEl.appendChild(bdTitle);
+
+    const grid = document.createElement("div");
+    grid.className = "breakdown-grid";
+    const subBreakdown = job.score_breakdown.breakdown || job.score_breakdown;
+    for (const [key, val] of Object.entries(subBreakdown)) {
+      const item = document.createElement("div");
+      item.className = "breakdown-item";
+      const label = document.createElement("div");
+      label.textContent = key;
+      const detail = document.createElement("div");
+      detail.className = "muted";
+      if (Array.isArray(val)) {
+        detail.textContent = val.length ? val.join(", ") : "None";
+      } else if (val && typeof val === "object") {
+        detail.textContent =
+          val.status !== undefined
+            ? `${val.status} (${val.score ?? 0})`
+            : JSON.stringify(val);
+      } else {
+        detail.textContent = String(val ?? "");
+      }
+      item.appendChild(label);
+      item.appendChild(detail);
+      grid.appendChild(item);
+    }
+    bodyEl.appendChild(grid);
+  }
+
+  const desc = document.createElement("p");
+  desc.textContent = job.description || "No description provided.";
+  bodyEl.appendChild(desc);
+
+  if (typeof dialog.showModal === "function") {
+    dialog.showModal();
+  } else {
+    dialog.setAttribute("open", "");
+  }
 }
 
 async function loadJobs() {
+  const list = document.getElementById("jobsList");
+  list.setAttribute("aria-busy", "true");
+  setStatus("jobsStatus", "Loading jobs...");
+
   const q = document.getElementById("searchQuery").value.trim();
   const wm = document.getElementById("filterWorkModel").value;
   const country = document.getElementById("filterCountry").value.trim();
@@ -39,70 +180,94 @@ async function loadJobs() {
     shortlisted_only: String(shortlisted),
     include_duplicates: String(includeDup),
   });
-  const jobs = await api(`/api/jobs?${params.toString()}`);
-  const list = document.getElementById("jobsList");
-  list.innerHTML = "";
 
-  if (!jobs.length) {
-    setStatus("jobsStatus", "No matching jobs in local database yet. Use Sync authorized feed to fetch.");
-    return;
-  }
-  setStatus("jobsStatus", `Showing ${jobs.length} jobs`);
+  try {
+    const jobs = await api(`/api/jobs?${params.toString()}`);
+    list.innerHTML = "";
 
-  for (const job of jobs) {
-    const card = document.createElement("article");
-    card.className = "job-card glass-surface";
-    const salaryText = job.salary_min ? `${job.salary_min} ${job.salary_currency || ""}` : "Salary undisclosed";
-    const scoreText = job.score !== null && job.score !== undefined ? `Match ${Math.round(job.score)}%` : "Unscored";
-    card.innerHTML = `
-      <div class="job-header">
-        <div>
-          <h3 class="job-title"></h3>
-          <div class="job-meta">
-            <span></span>
-            <span class="pill"></span>
-            <span class="pill"></span>
-            <span class="pill">${salaryText}</span>
+    if (!jobs.length) {
+      setStatus(
+        "jobsStatus",
+        "No matching jobs in local database yet. Load synthetic demo or sync an authorized feed."
+      );
+      return;
+    }
+    setStatus("jobsStatus", `Showing ${jobs.length} jobs`);
+
+    for (const job of jobs) {
+      const card = document.createElement("article");
+      card.className = "job-card glass-surface";
+      const salaryText = job.salary_min
+        ? `${job.salary_min} ${job.salary_currency || ""}`
+        : "Salary undisclosed";
+      const scoreText =
+        job.score !== null && job.score !== undefined
+          ? `Match ${Math.round(job.score)}%`
+          : "Unscored";
+      const dupBadge = job.duplicate_of_id
+        ? `<span class="pill">Duplicate of #${job.duplicate_of_id}</span>`
+        : "";
+
+      card.innerHTML = `
+        <div class="job-header">
+          <div>
+            <h3 class="job-title"></h3>
+            <div class="job-meta">
+              <span></span>
+              <span class="pill"></span>
+              <span class="pill"></span>
+              <span class="pill">${salaryText}</span>
+              ${dupBadge}
+            </div>
           </div>
+          <span class="pill"><span class="dot"></span>${scoreText}</span>
         </div>
-        <span class="pill"><span class="dot"></span>${scoreText}</span>
-      </div>
         <div class="job-actions">
-        <button class="btn-secondary" data-action="shortlist" type="button">${job.shortlisted ? "Shortlisted" : "Shortlist"}</button>
-        <button class="btn-secondary" data-action="save" type="button">${job.saved ? "Saved" : "Save"}</button>
-        <button class="btn-secondary" data-action="draft" type="button">Draft application</button>
-        <a class="btn-ghost" href="${job.canonical_url}" target="_blank" rel="noopener noreferrer">Open source</a>
-      </div>
-    `;
-    card.querySelector(".job-title").textContent = job.title;
-    const metaSpans = card.querySelectorAll(".job-meta > span");
-    metaSpans[0].textContent = `${job.company} · ${job.location || "Location unspecified"}`;
-    metaSpans[1].textContent = job.work_model;
-    metaSpans[2].textContent = job.source_name || "Local";
+          <button class="btn-secondary" data-action="details" type="button">Details &amp; score</button>
+          <button class="btn-secondary" data-action="shortlist" type="button">${job.shortlisted ? "Shortlisted" : "Shortlist"}</button>
+          <button class="btn-secondary" data-action="save" type="button">${job.saved ? "Saved" : "Save"}</button>
+          <button class="btn-secondary" data-action="draft" type="button">Draft application</button>
+          <a class="btn-ghost" href="${job.canonical_url}" target="_blank" rel="noopener noreferrer">Open source</a>
+        </div>
+      `;
+      card.querySelector(".job-title").textContent = job.title;
+      const metaSpans = card.querySelectorAll(".job-meta > span");
+      metaSpans[0].textContent = `${job.company} · ${job.location || "Location unspecified"}`;
+      metaSpans[1].textContent = job.work_model;
+      metaSpans[2].textContent = job.source_name || "Local";
 
-    card.querySelector('[data-action="shortlist"]').addEventListener("click", async () => {
-      await api(`/api/jobs/${job.id}/shortlist?shortlisted=${!job.shortlisted}`, { method: "POST" });
-      await Promise.all([loadJobs(), refreshStats()]);
-    });
-    card.querySelector('[data-action="save"]').addEventListener("click", async () => {
-      await api(`/api/jobs/${job.id}/save?saved=${!job.saved}`, { method: "POST" });
-      await Promise.all([loadJobs(), refreshStats()]);
-    });
-    card.querySelector('[data-action="draft"]').addEventListener("click", async () => {
-      await api("/api/applications", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ job_id: job.id, notes: "" }),
+      card.querySelector('[data-action="details"]').addEventListener("click", () => {
+        openJobDialog(job);
       });
-      await Promise.all([loadApplications(), refreshStats()]);
-      switchView("applications");
-    });
-    list.appendChild(card);
+      card.querySelector('[data-action="shortlist"]').addEventListener("click", async () => {
+        await api(`/api/jobs/${job.id}/shortlist?shortlisted=${!job.shortlisted}`, { method: "POST" });
+        await Promise.all([loadJobs(), refreshStats()]);
+      });
+      card.querySelector('[data-action="save"]').addEventListener("click", async () => {
+        await api(`/api/jobs/${job.id}/save?saved=${!job.saved}`, { method: "POST" });
+        await Promise.all([loadJobs(), refreshStats()]);
+      });
+      card.querySelector('[data-action="draft"]').addEventListener("click", async () => {
+        await api("/api/applications", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ job_id: job.id, notes: "" }),
+        });
+        await Promise.all([loadApplications(), refreshStats()]);
+        switchView("applications");
+      });
+      list.appendChild(card);
+    }
+  } catch (err) {
+    setStatus("jobsStatus", `Failed to load jobs: ${err.message}`, true);
+  } finally {
+    list.removeAttribute("aria-busy");
   }
 }
 
 async function loadProfile() {
   const p = await api("/api/profile");
+  state.profile = p;
   document.getElementById("profName").value = p.display_name || "";
   document.getElementById("profHeadline").value = p.headline || "";
   document.getElementById("profSkills").value = (p.skills || []).join(", ");
@@ -118,6 +283,10 @@ async function loadSources() {
   state.sources = sources;
   const container = document.getElementById("sourcesList");
   container.innerHTML = "";
+  if (!sources.length) {
+    container.innerHTML = '<p class="muted">No sources configured yet.</p>';
+    return;
+  }
   for (const s of sources) {
     const row = document.createElement("div");
     row.className = "job-card glass-surface";
@@ -126,28 +295,314 @@ async function loadSources() {
         <div>
           <h3 class="job-title"></h3>
           <div class="job-meta">
-            <span>Adapter: ${s.adapter_type} · Rate limit: ${s.rate_limit_seconds}s</span>
-            <span class="pill">Status: ${s.last_status}</span>
+            <span></span>
+            <span class="pill"></span>
+            <span class="pill">${s.enabled ? "Enabled" : "Disabled"}</span>
           </div>
+          <div class="status-line"></div>
         </div>
-        <button class="btn-primary" type="button">Sync now</button>
+        <div class="job-actions">
+          <button class="btn-ghost" data-s="validate" type="button">Validate</button>
+          <button class="btn-ghost" data-s="toggle" type="button">${s.enabled ? "Disable" : "Enable"}</button>
+          <button class="btn-primary" data-s="sync" type="button">Sync now</button>
+        </div>
       </div>
     `;
     row.querySelector(".job-title").textContent = s.name;
-    row.querySelector("button").addEventListener("click", async () => {
-      setStatus("jobsStatus", `Syncing ${s.name}...`);
-      const res = await api(`/api/sources/${s.id}/sync?limit=25`, { method: "POST" });
-      setStatus("jobsStatus", `Synced ${res.fetched} jobs (${res.inserted} new, ${res.duplicates} duplicates)`);
-      await Promise.all([loadSources(), loadJobs(), refreshStats()]);
+    const meta = row.querySelectorAll(".job-meta > span");
+    meta[0].textContent = `Adapter: ${s.adapter_type} · Rate limit: ${s.rate_limit_seconds}s`;
+    meta[1].textContent = `Status: ${s.last_status}`;
+    const errLine = row.querySelector(".status-line");
+    if (s.last_error) {
+      errLine.textContent = `Last error: ${s.last_error}`;
+      errLine.classList.add("text-err");
+    } else if (s.last_run_at) {
+      errLine.textContent = `Last checked: ${s.last_run_at}`;
+    }
+
+    row.querySelector('[data-s="validate"]').addEventListener("click", async () => {
+      setStatus("sourcesStatus", `Validating ${s.name}...`);
+      try {
+        const res = await api(`/api/sources/${s.id}/validate`, { method: "POST" });
+        setStatus("sourcesStatus", `${s.name}: ${res.message}`, !res.ok);
+        await loadSources();
+      } catch (err) {
+        setStatus("sourcesStatus", `Validation error: ${err.message}`, true);
+      }
+    });
+
+    row.querySelector('[data-s="toggle"]').addEventListener("click", async () => {
+      await api(`/api/sources/${s.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ enabled: !s.enabled }),
+      });
+      await Promise.all([loadSources(), refreshStats()]);
+    });
+
+    row.querySelector('[data-s="sync"]').addEventListener("click", async () => {
+      const limit = state.settings?.default_sync_limit || 25;
+      setStatus("sourcesStatus", `Syncing ${s.name}...`);
+      try {
+        const res = await api(`/api/sources/${s.id}/sync?limit=${limit}`, { method: "POST" });
+        setStatus(
+          "sourcesStatus",
+          `Synced ${res.fetched} jobs (${res.inserted} new, ${res.duplicates} duplicates)`
+        );
+        await Promise.all([loadSources(), loadJobs(), refreshStats()]);
+      } catch (err) {
+        setStatus("sourcesStatus", `Sync failed: ${err.message}`, true);
+        await loadSources();
+      }
     });
     container.appendChild(row);
+  }
+}
+
+async function loadQueue() {
+  const items = await api("/api/queue");
+  const container = document.getElementById("queueList");
+  if (!container) return;
+  container.innerHTML = "";
+  if (!items.length) {
+    container.innerHTML = '<p class="muted">No background queue items yet.</p>';
+    return;
+  }
+  for (const item of items) {
+    const row = document.createElement("div");
+    row.className = "job-card glass-surface";
+    const canPause = item.status === "pending" || item.status === "running";
+    const canResume = item.status === "paused";
+    const canCancel = item.status === "pending" || item.status === "running" || item.status === "paused";
+
+    row.innerHTML = `
+      <div class="job-header">
+        <div>
+          <h3 class="job-title">${item.job_type} #${item.id}</h3>
+          <div class="job-meta">
+            <span class="pill">Status: ${item.status}</span>
+            <span>Attempts: ${item.attempts}/${item.max_attempts}</span>
+            <span>Progress: ${item.progress_current}/${item.progress_total}</span>
+          </div>
+        </div>
+        <div class="job-actions">
+          ${canPause ? '<button class="btn-ghost" data-q="pause" type="button">Pause</button>' : ""}
+          ${canResume ? '<button class="btn-ghost" data-q="resume" type="button">Resume</button>' : ""}
+          ${canCancel ? '<button class="btn-ghost" data-q="cancel" type="button">Cancel</button>' : ""}
+        </div>
+      </div>
+    `;
+    const pauseBtn = row.querySelector('[data-q="pause"]');
+    if (pauseBtn) {
+      pauseBtn.addEventListener("click", async () => {
+        await api(`/api/queue/${item.id}/pause`, { method: "POST" });
+        await loadQueue();
+      });
+    }
+    const resumeBtn = row.querySelector('[data-q="resume"]');
+    if (resumeBtn) {
+      resumeBtn.addEventListener("click", async () => {
+        await api(`/api/queue/${item.id}/resume`, { method: "POST" });
+        await loadQueue();
+      });
+    }
+    const cancelBtn = row.querySelector('[data-q="cancel"]');
+    if (cancelBtn) {
+      cancelBtn.addEventListener("click", async () => {
+        await api(`/api/queue/${item.id}/cancel`, { method: "POST" });
+        await loadQueue();
+      });
+    }
+    container.appendChild(row);
+  }
+}
+
+async function loadInterviews() {
+  const container = document.getElementById("interviewsList");
+  if (!container) return;
+  const rows = await api("/api/interviews");
+  container.innerHTML = "";
+  if (!rows.length) {
+    container.innerHTML = '<p class="muted">No interviews scheduled yet.</p>';
+    return;
+  }
+  for (const iv of rows) {
+    const card = document.createElement("div");
+    card.className = "job-card glass-surface";
+    card.innerHTML = `
+      <div class="job-header">
+        <div>
+          <h3 class="job-title"></h3>
+          <div class="job-meta">
+            <span class="pill">${iv.interview_type}</span>
+            <span class="pill">${iv.status}</span>
+            <span></span>
+          </div>
+        </div>
+        <div class="job-actions">
+          ${iv.status === "scheduled" ? '<button class="btn-ghost" data-iv="completed" type="button">Mark completed</button><button class="btn-ghost" data-iv="cancelled" type="button">Cancel</button>' : ""}
+        </div>
+      </div>
+    `;
+    card.querySelector(".job-title").textContent = `App #${iv.application_id} — ${iv.scheduled_for}`;
+    card.querySelectorAll(".job-meta > span")[2].textContent = iv.location_or_link || iv.notes || "";
+    card.querySelectorAll("[data-iv]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        await api(`/api/interviews/${iv.id}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ status: btn.dataset.iv }),
+        });
+        await loadInterviews();
+      });
+    });
+    container.appendChild(card);
+  }
+}
+
+async function loadApplications() {
+  const apps = await api("/api/applications");
+  const container = document.getElementById("applicationsList");
+  const ivSelect = document.getElementById("ivAppSelect");
+  const emSelect = document.getElementById("emAppSelect");
+
+  if (ivSelect) {
+    ivSelect.innerHTML = "";
+    for (const a of apps) {
+      const opt = document.createElement("option");
+      opt.value = a.id;
+      opt.textContent = `#${a.id} ${a.job_title} (${a.job_company})`;
+      ivSelect.appendChild(opt);
+    }
+  }
+  if (emSelect) {
+    emSelect.innerHTML = '<option value="">None (general log)</option>';
+    for (const a of apps) {
+      const opt = document.createElement("option");
+      opt.value = a.id;
+      opt.textContent = `#${a.id} ${a.job_title} (${a.job_company})`;
+      emSelect.appendChild(opt);
+    }
+  }
+
+  if (!container) return;
+  container.innerHTML = "";
+  if (!apps.length) {
+    container.innerHTML =
+      '<p class="muted">No drafts yet. Open Discover and click Draft application on a job.</p>';
+    return;
+  }
+
+  for (const app of apps) {
+    const card = document.createElement("article");
+    card.className = "job-card glass-surface";
+    const stageOptions = [
+      "draft",
+      "ready_for_review",
+      "interviewing",
+      "offer",
+      "rejected",
+      "withdrawn",
+    ];
+    if (app.confirmed_by_user) {
+      stageOptions.push("confirmed_sent");
+    }
+
+    card.innerHTML = `
+      <div class="job-header">
+        <div>
+          <h3 class="job-title"></h3>
+          <div class="job-meta">
+            <span class="pill">Stage: ${app.stage}</span>
+            <span class="pill">${app.confirmation_receipt ? "Receipt: " + app.confirmation_receipt : "Unconfirmed draft"}</span>
+          </div>
+        </div>
+        <a class="btn-ghost" href="/api/applications/${app.id}/export" target="_blank">Export Markdown</a>
+      </div>
+      <div class="field">
+        <span>Cover letter draft (factual)</span>
+        <textarea rows="3" readonly></textarea>
+      </div>
+      <div class="row-fields">
+        <label class="field">
+          <span>Stage</span>
+          <select data-field="stage">
+            ${stageOptions.map((st) => `<option value="${st}" ${app.stage === st ? "selected" : ""}>${st}</option>`).join("")}
+          </select>
+        </label>
+        <label class="field">
+          <span>Follow-up date</span>
+          <input data-field="follow_up_date" type="date" />
+        </label>
+      </div>
+      <label class="field">
+        <span>Response / rejection notes</span>
+        <input data-field="response_notes" type="text" placeholder="Recruiter feedback, rejection reason, or next step" />
+      </label>
+      <div class="job-actions">
+        <button class="btn-secondary" data-action="save-tracking" type="button">Save tracking</button>
+        ${app.confirmed_by_user ? "" : '<input data-field="phrase" type="text" placeholder="Type CONFIRM SEND" aria-label="Confirmation phrase" /><button class="btn-primary" data-action="confirm" type="button">Confirm &amp; mark sent</button>'}
+      </div>
+      <div class="status-line" aria-live="polite"></div>
+    `;
+    card.querySelector(".job-title").textContent = `${app.job_title} — ${app.job_company}`;
+    card.querySelector("textarea").value = app.cover_letter_draft || "";
+    card.querySelector('[data-field="follow_up_date"]').value = app.follow_up_date || "";
+    card.querySelector('[data-field="response_notes"]').value = app.response_notes || "";
+
+    const statusEl = card.querySelector(".status-line");
+
+    card.querySelector('[data-action="save-tracking"]').addEventListener("click", async () => {
+      try {
+        await api(`/api/applications/${app.id}`, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            stage: card.querySelector('[data-field="stage"]').value,
+            follow_up_date: card.querySelector('[data-field="follow_up_date"]').value || null,
+            response_notes: card.querySelector('[data-field="response_notes"]').value.trim(),
+          }),
+        });
+        statusEl.textContent = "Tracking saved.";
+        statusEl.classList.remove("text-err");
+        await loadApplications();
+      } catch (err) {
+        statusEl.textContent = err.message;
+        statusEl.classList.add("text-err");
+      }
+    });
+
+    const confirmBtn = card.querySelector('[data-action="confirm"]');
+    if (confirmBtn) {
+      confirmBtn.addEventListener("click", async () => {
+        const phrase = card.querySelector('[data-field="phrase"]').value.trim();
+        try {
+          await api(`/api/applications/${app.id}/submit`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ confirmed_by_user: true, confirmation_phrase: phrase }),
+          });
+          await Promise.all([loadApplications(), refreshStats()]);
+        } catch (err) {
+          statusEl.textContent = err.message;
+          statusEl.classList.add("text-err");
+        }
+      });
+    }
+    container.appendChild(card);
   }
 }
 
 function switchView(view) {
   state.view = view;
   document.querySelectorAll(".nav-item").forEach((b) => {
-    b.classList.toggle("active", b.dataset.view === view);
+    const isActive = b.dataset.view === view;
+    b.classList.toggle("active", isActive);
+    if (isActive) {
+      b.setAttribute("aria-current", "page");
+    } else {
+      b.removeAttribute("aria-current");
+    }
   });
   document.querySelectorAll(".view-panel").forEach((p) => {
     p.classList.toggle("active", p.id === `view-${view}`);
@@ -157,27 +612,69 @@ function switchView(view) {
     profile: "Profile & CV",
     sources: "Sources & Queue",
     applications: "Applications",
+    settings: "Settings & Backup",
   };
   document.getElementById("pageTitle").textContent = titles[view] || "YasCareer";
 }
 
 document.addEventListener("DOMContentLoaded", async () => {
+  updateOfflineBanner();
+  window.addEventListener("online", updateOfflineBanner);
+  window.addEventListener("offline", updateOfflineBanner);
+
+  const dialog = document.getElementById("detailDialog");
+  const dialogClose = document.getElementById("dialogCloseBtn");
+  if (dialog && dialogClose) {
+    dialogClose.addEventListener("click", () => {
+      if (typeof dialog.close === "function") dialog.close();
+      else dialog.removeAttribute("open");
+    });
+  }
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && dialog?.hasAttribute("open")) {
+      if (typeof dialog.close === "function") dialog.close();
+      else dialog.removeAttribute("open");
+    }
+  });
+
   document.querySelectorAll(".nav-item").forEach((btn) => {
     btn.addEventListener("click", () => switchView(btn.dataset.view));
   });
 
-  document.getElementById("themeToggle").addEventListener("click", (e) => {
-    const html = document.documentElement;
-    const next = html.getAttribute("data-theme") === "dark" ? "light" : "dark";
-    html.setAttribute("data-theme", next);
-    e.target.textContent = `Theme: ${next === "dark" ? "Dark" : "Light"}`;
+  document.getElementById("themeToggle").addEventListener("click", async () => {
+    const next = document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark";
+    applyThemeAndDir(next, document.documentElement.getAttribute("dir") || "ltr");
+    await persistSettings({ theme: next }).catch(() => {});
   });
 
-  document.getElementById("dirToggle").addEventListener("click", (e) => {
-    const html = document.documentElement;
-    const next = html.getAttribute("dir") === "ltr" ? "rtl" : "ltr";
-    html.setAttribute("dir", next);
-    e.target.textContent = `Dir: ${next.toUpperCase()}`;
+  document.getElementById("dirToggle").addEventListener("click", async () => {
+    const next = document.documentElement.getAttribute("dir") === "ltr" ? "rtl" : "ltr";
+    applyThemeAndDir(document.documentElement.getAttribute("data-theme") || "dark", next);
+    await persistSettings({ dir: next }).catch(() => {});
+  });
+
+  document.getElementById("onboardProfileBtn").addEventListener("click", () => {
+    switchView("profile");
+  });
+
+  document.getElementById("onboardDemoBtn").addEventListener("click", async () => {
+    setStatus("onboardingStatus", "Loading synthetic demo...");
+    try {
+      const res = await api("/api/demo/load", { method: "POST" });
+      setStatus("onboardingStatus", `Loaded ${res.inserted} synthetic demo jobs.`);
+      await Promise.all([loadProfile(), loadJobs(), refreshStats()]);
+    } catch (err) {
+      setStatus("onboardingStatus", `Demo load failed: ${err.message}`, true);
+    }
+  });
+
+  document.getElementById("onboardSyncBtn").addEventListener("click", () => {
+    document.getElementById("syncDefaultBtn").click();
+  });
+
+  document.getElementById("dismissOnboardingBtn").addEventListener("click", async () => {
+    document.getElementById("onboardingCard").hidden = true;
+    await persistSettings({ onboarding_dismissed: true }).catch(() => {});
   });
 
   document.getElementById("searchForm").addEventListener("submit", (e) => {
@@ -186,15 +683,22 @@ document.addEventListener("DOMContentLoaded", async () => {
   });
 
   document.getElementById("syncDefaultBtn").addEventListener("click", async () => {
-    if (!state.sources.length) return;
-    const first = state.sources[0];
+    if (!state.sources.length) {
+      setStatus("jobsStatus", "No sources configured. Add one in Sources & Queue.", true);
+      return;
+    }
+    const first = state.sources.find((s) => s.enabled) || state.sources[0];
+    const limit = state.settings?.default_sync_limit || 25;
     setStatus("jobsStatus", `Syncing ${first.name}...`);
     try {
-      const res = await api(`/api/sources/${first.id}/sync?limit=25`, { method: "POST" });
-      setStatus("jobsStatus", `Synced ${res.fetched} jobs (${res.inserted} new, ${res.duplicates} duplicates)`);
+      const res = await api(`/api/sources/${first.id}/sync?limit=${limit}`, { method: "POST" });
+      setStatus(
+        "jobsStatus",
+        `Synced ${res.fetched} jobs (${res.inserted} new, ${res.duplicates} duplicates)`
+      );
       await Promise.all([loadJobs(), refreshStats(), loadSources()]);
     } catch (err) {
-      setStatus("jobsStatus", `Sync failed: ${err.message}`);
+      setStatus("jobsStatus", `Sync failed: ${err.message}`, true);
     }
   });
 
@@ -208,15 +712,15 @@ document.addEventListener("DOMContentLoaded", async () => {
     } else if (textInput.value.trim()) {
       formData.append("text", textInput.value.trim());
     } else {
-      setStatus("cvImportStatus", "Select a PDF/text file or paste CV text.");
+      setStatus("cvImportStatus", "Select a PDF/text file or paste CV text.", true);
       return;
     }
     try {
       const res = await api("/api/profile/import-cv", { method: "POST", body: formData });
       setStatus("cvImportStatus", `Extracted ${res.extracted.skills_count} factual skills.`);
-      await loadProfile();
+      await Promise.all([loadProfile(), refreshStats()]);
     } catch (err) {
-      setStatus("cvImportStatus", `Import error: ${err.message}`);
+      setStatus("cvImportStatus", `Import error: ${err.message}`, true);
     }
   });
 
@@ -239,107 +743,145 @@ document.addEventListener("DOMContentLoaded", async () => {
       }),
     });
     setStatus("profileSaveStatus", "Profile saved.");
+    await Promise.all([loadProfile(), refreshStats()]);
   });
 
-  await Promise.all([refreshStats(), loadSources(), loadQueue(), loadProfile(), loadJobs(), loadApplications()]);
-});
-
-async function loadQueue() {
-  const items = await api("/api/queue");
-  const container = document.getElementById("queueList");
-  if (!container) return;
-  container.innerHTML = "";
-  if (!items.length) {
-    container.innerHTML = '<p class="muted">No background queue items yet.</p>';
-    return;
-  }
-  for (const item of items) {
-    const row = document.createElement("div");
-    row.className = "job-card glass-surface";
-    row.innerHTML = `
-      <div class="job-header">
-        <div>
-          <h3 class="job-title">${item.job_type} #${item.id}</h3>
-          <div class="job-meta">
-            <span class="pill">Status: ${item.status}</span>
-            <span>Attempts: ${item.attempts}/${item.max_attempts}</span>
-            <span>Progress: ${item.progress_current}/${item.progress_total}</span>
-          </div>
-        </div>
-        <div class="job-actions">
-          <button class="btn-ghost" data-q="pause" type="button">Pause</button>
-          <button class="btn-ghost" data-q="resume" type="button">Resume</button>
-          <button class="btn-ghost" data-q="cancel" type="button">Cancel</button>
-        </div>
-      </div>
-    `;
-    row.querySelector('[data-q="pause"]').addEventListener("click", async () => {
-      await api(`/api/queue/${item.id}/pause`, { method: "POST" }).catch(() => {});
-      await loadQueue();
-    });
-    row.querySelector('[data-q="resume"]').addEventListener("click", async () => {
-      await api(`/api/queue/${item.id}/resume`, { method: "POST" }).catch(() => {});
-      await loadQueue();
-    });
-    row.querySelector('[data-q="cancel"]').addEventListener("click", async () => {
-      await api(`/api/queue/${item.id}/cancel`, { method: "POST" }).catch(() => {});
-      await loadQueue();
-    });
-    container.appendChild(row);
-  }
-}
-
-async function loadApplications() {
-  const apps = await api("/api/applications");
-  const container = document.getElementById("applicationsList");
-  if (!container) return;
-  container.innerHTML = "";
-  if (!apps.length) {
-    container.innerHTML = '<p class="muted">No drafts yet. Open Discover and click Draft application on a job.</p>';
-    return;
-  }
-  for (const app of apps) {
-    const card = document.createElement("article");
-    card.className = "job-card glass-surface";
-    card.innerHTML = `
-      <div class="job-header">
-        <div>
-          <h3 class="job-title"></h3>
-          <div class="job-meta">
-            <span class="pill">Stage: ${app.stage}</span>
-            <span class="pill">${app.confirmation_receipt ? "Receipt: " + app.confirmation_receipt : "Unconfirmed draft"}</span>
-          </div>
-        </div>
-        <a class="btn-ghost" href="/api/applications/${app.id}/export" target="_blank">Export Markdown</a>
-      </div>
-      <div class="field">
-        <span>Cover letter draft (factual)</span>
-        <textarea rows="4" readonly></textarea>
-      </div>
-      <div class="job-actions">
-        ${app.confirmed_by_user ? "" : '<input type="text" placeholder="Type CONFIRM SEND" aria-label="Confirmation phrase" /><button class="btn-primary" data-action="confirm" type="button">Confirm &amp; mark sent</button>'}
-      </div>
-      <div class="status-line"></div>
-    `;
-    card.querySelector(".job-title").textContent = `${app.job_title} — ${app.job_company}`;
-    card.querySelector("textarea").value = app.cover_letter_draft || "";
-    const confirmBtn = card.querySelector('[data-action="confirm"]');
-    if (confirmBtn) {
-      confirmBtn.addEventListener("click", async () => {
-        const phrase = card.querySelector('input[type="text"]').value.trim();
-        const statusEl = card.querySelector(".status-line");
-        try {
-          await api(`/api/applications/${app.id}/submit`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ confirmed_by_user: true, confirmation_phrase: phrase }),
-          });
-          await Promise.all([loadApplications(), refreshStats()]);
-        } catch (err) {
-          statusEl.textContent = err.message;
-        }
-      });
+  document.getElementById("addSourceForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const adapter = document.getElementById("srcAdapter").value;
+    const rawVal = document.getElementById("srcConfigValue").value.trim();
+    const config = {};
+    if (adapter === "greenhouse") {
+      config.board_token = rawVal;
+    } else if (rawVal) {
+      config.url = rawVal;
     }
-    container.appendChild(card);
-  }
-}
+    try {
+      await api("/api/sources", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: document.getElementById("srcName").value.trim(),
+          adapter_type: adapter,
+          config,
+          rate_limit_seconds: Number(document.getElementById("srcRateLimit").value || 2.0),
+          enabled: true,
+        }),
+      });
+      setStatus("sourceAddStatus", "Source added.");
+      document.getElementById("addSourceForm").reset();
+      await Promise.all([loadSources(), refreshStats()]);
+    } catch (err) {
+      setStatus("sourceAddStatus", `Could not add source: ${err.message}`, true);
+    }
+  });
+
+  document.getElementById("interviewForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const appId = Number(document.getElementById("ivAppSelect").value);
+    if (!appId) {
+      setStatus("ivStatus", "Draft an application first.", true);
+      return;
+    }
+    try {
+      await api("/api/interviews", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          application_id: appId,
+          scheduled_for: document.getElementById("ivDate").value,
+          interview_type: document.getElementById("ivType").value,
+          location_or_link: document.getElementById("ivLocation").value.trim(),
+          notes: document.getElementById("ivNotes").value.trim(),
+        }),
+      });
+      setStatus("ivStatus", "Interview scheduled.");
+      document.getElementById("interviewForm").reset();
+      await loadInterviews();
+    } catch (err) {
+      setStatus("ivStatus", err.message, true);
+    }
+  });
+
+  document.getElementById("emailImportForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const appIdVal = document.getElementById("emAppSelect").value;
+    try {
+      const res = await api("/api/emails/import", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          application_id: appIdVal ? Number(appIdVal) : null,
+          subject: document.getElementById("emSubject").value.trim(),
+          sender: document.getElementById("emSender").value.trim(),
+          body: document.getElementById("emBody").value.trim(),
+        }),
+      });
+      setStatus("emStatus", `Classified as: ${res.classification}`);
+      document.getElementById("emailImportForm").reset();
+      await loadApplications();
+    } catch (err) {
+      setStatus("emStatus", err.message, true);
+    }
+  });
+
+  document.getElementById("settingsForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    try {
+      await persistSettings({
+        theme: document.getElementById("setTheme").value,
+        dir: document.getElementById("setDir").value,
+        default_sync_limit: Number(document.getElementById("setSyncLimit").value || 25),
+        auto_score_on_sync: document.getElementById("setAutoScore").value === "true",
+      });
+      setStatus("settingsStatus", "Preferences saved.");
+    } catch (err) {
+      setStatus("settingsStatus", err.message, true);
+    }
+  });
+
+  document.getElementById("restoreForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const fileInput = document.getElementById("restoreFileInput");
+    if (!fileInput.files.length) {
+      setStatus("backupStatus", "Select a JSON backup file first.", true);
+      return;
+    }
+    try {
+      const text = await fileInput.files[0].text();
+      const payload = JSON.parse(text);
+      const counts = await api("/api/restore/json", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      setStatus(
+        "backupStatus",
+        `Restored ${counts.jobs || 0} jobs and ${counts.applications || 0} applications.`
+      );
+      await Promise.all([
+        loadSettings(),
+        loadProfile(),
+        loadSources(),
+        loadQueue(),
+        loadJobs(),
+        loadApplications(),
+        loadInterviews(),
+        refreshStats(),
+      ]);
+    } catch (err) {
+      setStatus("backupStatus", `Restore failed: ${err.message}`, true);
+    }
+  });
+
+  await loadSettings();
+  await loadProfile();
+  await Promise.all([
+    refreshStats(),
+    loadSources(),
+    loadQueue(),
+    loadJobs(),
+    loadApplications(),
+    loadInterviews(),
+  ]);
+});

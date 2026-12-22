@@ -11,7 +11,7 @@ from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
 
 import httpx
 
-from yascareer.db import utc_now
+from yascareer.db import redact_sensitive, utc_now
 
 ALLOWED_ADAPTER_TYPES = frozenset({"arbeitnow", "remotive", "greenhouse", "manual"})
 BLOCKED_DOMAINS = frozenset(
@@ -309,6 +309,74 @@ def parse_greenhouse_payload(
             )
         )
     return results
+
+
+def resolve_source_url(adapter_type: str, config: dict[str, Any]) -> str | None:
+    """Resolve and validate the target URL for an authorized adapter."""
+    if adapter_type not in ALLOWED_ADAPTER_TYPES:
+        raise BlockedSourceError(f"Unsupported or unauthorized adapter: {adapter_type}")
+    if adapter_type == "manual":
+        return None
+    if adapter_type == "arbeitnow":
+        raw = str(config.get("url") or "https://www.arbeitnow.com/api/job-board-api")
+        return canonicalize_url(raw)
+    if adapter_type == "remotive":
+        raw = str(config.get("url") or "https://remotive.com/api/remote-jobs")
+        return canonicalize_url(raw)
+    if adapter_type == "greenhouse":
+        token = str(config.get("board_token") or "").strip()
+        if not token or not re.match(r"^[a-zA-Z0-9_-]+$", token):
+            raise ValueError("Greenhouse adapter requires a valid board_token")
+        return f"https://boards-api.greenhouse.io/v1/boards/{token}/jobs?content=true"
+    return None
+
+
+async def validate_source_connection(
+    adapter_type: str,
+    config: dict[str, Any],
+    *,
+    client: httpx.AsyncClient | None = None,
+) -> dict[str, Any]:
+    """Validate source policy and connectivity without throwing unhandled errors."""
+    try:
+        url = resolve_source_url(adapter_type, config)
+    except BlockedSourceError as exc:
+        return {"ok": False, "status": "blocked", "message": redact_sensitive(str(exc))}
+    except ValueError as exc:
+        return {"ok": False, "status": "invalid", "message": redact_sensitive(str(exc))}
+
+    if url is None:
+        return {"ok": True, "status": "manual", "message": "Manual local source ready."}
+
+    owns_client = client is None
+    if client is None:
+        client = httpx.AsyncClient(
+            timeout=8.0,
+            headers={
+                "User-Agent": (
+                    "YasCareer/0.1 (local-first job assistant; "
+                    "+https://github.com/Yasora-Labs/YasCareer)"
+                )
+            },
+        )
+    try:
+        resp = await client.get(url)
+        if resp.status_code >= 400:
+            return {
+                "ok": False,
+                "status": "error",
+                "message": f"Source returned HTTP {resp.status_code}.",
+            }
+        return {"ok": True, "status": "ok", "message": f"Connected (HTTP {resp.status_code})."}
+    except httpx.HTTPError as exc:
+        return {
+            "ok": False,
+            "status": "offline",
+            "message": f"Connection unavailable: {redact_sensitive(str(exc))}",
+        }
+    finally:
+        if owns_client:
+            await client.aclose()
 
 
 async def fetch_source_jobs(
