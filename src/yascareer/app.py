@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import tempfile
+import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
@@ -247,11 +248,16 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         try:
             # Automatic safety copy of the current data before it is replaced.
             safety = Path(app.state.db_path).parent / (
-                "pre-restore-" + utc_now().replace(":", "-") + ".json"
+                f"pre-restore-{utc_now().replace(':', '-')}-{uuid.uuid4().hex[:6]}.json"
             )
-            safety.write_text(json.dumps(export_backup_json(conn)))
-            if os.name == "posix":
-                safety.chmod(0o600)
+            # Created 0600 atomically (O_EXCL, no symlink follow): holds CV text and drafts.
+            fd = os.open(
+                safety,
+                os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0),
+                0o600,
+            )
+            with os.fdopen(fd, "w") as fh:
+                json.dump(export_backup_json(conn), fh)
             counts = restore_backup_json(conn, payload)
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
