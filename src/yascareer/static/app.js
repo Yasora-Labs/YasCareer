@@ -67,9 +67,10 @@ async function loadJobs() {
         </div>
         <span class="pill"><span class="dot"></span>${scoreText}</span>
       </div>
-      <div class="job-actions">
+        <div class="job-actions">
         <button class="btn-secondary" data-action="shortlist" type="button">${job.shortlisted ? "Shortlisted" : "Shortlist"}</button>
         <button class="btn-secondary" data-action="save" type="button">${job.saved ? "Saved" : "Save"}</button>
+        <button class="btn-secondary" data-action="draft" type="button">Draft application</button>
         <a class="btn-ghost" href="${job.canonical_url}" target="_blank" rel="noopener noreferrer">Open source</a>
       </div>
     `;
@@ -86,6 +87,15 @@ async function loadJobs() {
     card.querySelector('[data-action="save"]').addEventListener("click", async () => {
       await api(`/api/jobs/${job.id}/save?saved=${!job.saved}`, { method: "POST" });
       await Promise.all([loadJobs(), refreshStats()]);
+    });
+    card.querySelector('[data-action="draft"]').addEventListener("click", async () => {
+      await api("/api/applications", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ job_id: job.id, notes: "" }),
+      });
+      await Promise.all([loadApplications(), refreshStats()]);
+      switchView("applications");
     });
     list.appendChild(card);
   }
@@ -231,5 +241,105 @@ document.addEventListener("DOMContentLoaded", async () => {
     setStatus("profileSaveStatus", "Profile saved.");
   });
 
-  await Promise.all([refreshStats(), loadSources(), loadProfile(), loadJobs()]);
+  await Promise.all([refreshStats(), loadSources(), loadQueue(), loadProfile(), loadJobs(), loadApplications()]);
 });
+
+async function loadQueue() {
+  const items = await api("/api/queue");
+  const container = document.getElementById("queueList");
+  if (!container) return;
+  container.innerHTML = "";
+  if (!items.length) {
+    container.innerHTML = '<p class="muted">No background queue items yet.</p>';
+    return;
+  }
+  for (const item of items) {
+    const row = document.createElement("div");
+    row.className = "job-card glass-surface";
+    row.innerHTML = `
+      <div class="job-header">
+        <div>
+          <h3 class="job-title">${item.job_type} #${item.id}</h3>
+          <div class="job-meta">
+            <span class="pill">Status: ${item.status}</span>
+            <span>Attempts: ${item.attempts}/${item.max_attempts}</span>
+            <span>Progress: ${item.progress_current}/${item.progress_total}</span>
+          </div>
+        </div>
+        <div class="job-actions">
+          <button class="btn-ghost" data-q="pause" type="button">Pause</button>
+          <button class="btn-ghost" data-q="resume" type="button">Resume</button>
+          <button class="btn-ghost" data-q="cancel" type="button">Cancel</button>
+        </div>
+      </div>
+    `;
+    row.querySelector('[data-q="pause"]').addEventListener("click", async () => {
+      await api(`/api/queue/${item.id}/pause`, { method: "POST" }).catch(() => {});
+      await loadQueue();
+    });
+    row.querySelector('[data-q="resume"]').addEventListener("click", async () => {
+      await api(`/api/queue/${item.id}/resume`, { method: "POST" }).catch(() => {});
+      await loadQueue();
+    });
+    row.querySelector('[data-q="cancel"]').addEventListener("click", async () => {
+      await api(`/api/queue/${item.id}/cancel`, { method: "POST" }).catch(() => {});
+      await loadQueue();
+    });
+    container.appendChild(row);
+  }
+}
+
+async function loadApplications() {
+  const apps = await api("/api/applications");
+  const container = document.getElementById("applicationsList");
+  if (!container) return;
+  container.innerHTML = "";
+  if (!apps.length) {
+    container.innerHTML = '<p class="muted">No drafts yet. Open Discover and click Draft application on a job.</p>';
+    return;
+  }
+  for (const app of apps) {
+    const card = document.createElement("article");
+    card.className = "job-card glass-surface";
+    card.innerHTML = `
+      <div class="job-header">
+        <div>
+          <h3 class="job-title"></h3>
+          <div class="job-meta">
+            <span class="pill">Stage: ${app.stage}</span>
+            <span class="pill">${app.confirmation_receipt ? "Receipt: " + app.confirmation_receipt : "Unconfirmed draft"}</span>
+          </div>
+        </div>
+        <a class="btn-ghost" href="/api/applications/${app.id}/export" target="_blank">Export Markdown</a>
+      </div>
+      <div class="field">
+        <span>Cover letter draft (factual)</span>
+        <textarea rows="4" readonly></textarea>
+      </div>
+      <div class="job-actions">
+        ${app.confirmed_by_user ? "" : '<input type="text" placeholder="Type CONFIRM SEND" aria-label="Confirmation phrase" /><button class="btn-primary" data-action="confirm" type="button">Confirm &amp; mark sent</button>'}
+      </div>
+      <div class="status-line"></div>
+    `;
+    card.querySelector(".job-title").textContent = `${app.job_title} — ${app.job_company}`;
+    card.querySelector("textarea").value = app.cover_letter_draft || "";
+    const confirmBtn = card.querySelector('[data-action="confirm"]');
+    if (confirmBtn) {
+      confirmBtn.addEventListener("click", async () => {
+        const phrase = card.querySelector('input[type="text"]').value.trim();
+        const statusEl = card.querySelector(".status-line");
+        try {
+          await api(`/api/applications/${app.id}/submit`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ confirmed_by_user: true, confirmation_phrase: phrase }),
+          });
+          await Promise.all([loadApplications(), refreshStats()]);
+        } catch (err) {
+          statusEl.textContent = err.message;
+        }
+      });
+    }
+    container.appendChild(card);
+  }
+}

@@ -8,14 +8,33 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, File, Form, HTTPException, Query, UploadFile
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 
 from yascareer import __version__
 from yascareer.adapters import BlockedSourceError, fetch_source_jobs
+from yascareer.applications import (
+    ConfirmationRequiredError,
+    create_application,
+    export_application_markdown,
+    get_application,
+    import_manual_email,
+    list_applications,
+    submit_application_with_confirmation,
+    update_application,
+)
 from yascareer.cv_parser import extract_text_from_pdf, parse_cv_text
 from yascareer.db import connect, redact_sensitive, run_migrations, seed_defaults, utc_now
-from yascareer.models import ProfileUpdate, SearchProfileCreate, SourceCreate
+from yascareer.models import (
+    ApplicationCreate,
+    ApplicationSubmitRequest,
+    ApplicationUpdate,
+    EmailImportRequest,
+    InterviewCreate,
+    ProfileUpdate,
+    SearchProfileCreate,
+    SourceCreate,
+)
 from yascareer.repository import (
     get_dashboard_stats,
     get_profile,
@@ -340,6 +359,98 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         if not ok:
             raise HTTPException(status_code=404, detail="Queue job not cancellable")
         return {"id": queue_id, "status": "cancelled"}
+
+    @app.get("/api/applications")
+    def api_list_applications() -> list[dict[str, Any]]:
+        return list_applications(app.state.db)
+
+    @app.post("/api/applications")
+    def api_create_application(payload: ApplicationCreate) -> dict[str, Any]:
+        try:
+            return create_application(app.state.db, payload.job_id, payload.notes)
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    @app.get("/api/applications/{app_id}")
+    def api_get_application(app_id: int) -> dict[str, Any]:
+        try:
+            return get_application(app.state.db, app_id)
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    @app.put("/api/applications/{app_id}")
+    def api_update_application(app_id: int, payload: ApplicationUpdate) -> dict[str, Any]:
+        try:
+            return update_application(app.state.db, app_id, payload.model_dump())
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except ConfirmationRequiredError as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.post("/api/applications/{app_id}/submit")
+    def api_submit_application(
+        app_id: int, payload: ApplicationSubmitRequest
+    ) -> dict[str, Any]:
+        try:
+            return submit_application_with_confirmation(
+                app.state.db,
+                app_id,
+                confirmed_by_user=payload.confirmed_by_user,
+                confirmation_phrase=payload.confirmation_phrase,
+            )
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except ConfirmationRequiredError as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
+
+    @app.get("/api/applications/{app_id}/export", response_class=PlainTextResponse)
+    def api_export_application(app_id: int) -> str:
+        try:
+            return export_application_markdown(app.state.db, app_id)
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    @app.get("/api/interviews")
+    def api_list_interviews() -> list[dict[str, Any]]:
+        rows = app.state.db.execute(
+            "SELECT * FROM interviews ORDER BY scheduled_for ASC"
+        ).fetchall()
+        return [dict(r) for r in rows]
+
+    @app.post("/api/interviews")
+    def api_create_interview(payload: InterviewCreate) -> dict[str, Any]:
+        conn = app.state.db
+        now = utc_now()
+        with conn:
+            cur = conn.execute(
+                """
+                INSERT INTO interviews (
+                    application_id, scheduled_for, interview_type,
+                    location_or_link, notes, status, created_at
+                ) VALUES (?, ?, ?, ?, ?, 'scheduled', ?)
+                """,
+                (
+                    payload.application_id,
+                    payload.scheduled_for,
+                    payload.interview_type,
+                    payload.location_or_link,
+                    payload.notes,
+                    now,
+                ),
+            )
+        return {"id": cur.lastrowid, "status": "scheduled"}
+
+    @app.post("/api/emails/import")
+    def api_import_email(payload: EmailImportRequest) -> dict[str, Any]:
+        return import_manual_email(
+            app.state.db,
+            application_id=payload.application_id,
+            subject=payload.subject,
+            sender=payload.sender,
+            body=payload.body,
+        )
 
     return app
 
