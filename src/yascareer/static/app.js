@@ -64,13 +64,9 @@ function applyThemeAndDir(theme, dir) {
     themeMeta.setAttribute("content", theme === "dark" ? "#070707" : "#ffffff");
   }
   const themeBtn = document.getElementById("themeToggle");
-  const dirBtn = document.getElementById("dirToggle");
   if (themeBtn) themeBtn.textContent = `Theme: ${theme === "dark" ? "Dark" : "Light"}`;
-  if (dirBtn) dirBtn.textContent = `Dir: ${dir.toUpperCase()}`;
   const setTheme = document.getElementById("setTheme");
-  const setDir = document.getElementById("setDir");
   if (setTheme) setTheme.value = theme;
-  if (setDir) setDir.value = dir;
   try {
     localStorage.setItem("yascareer_theme", theme);
     localStorage.setItem("yascareer_dir", dir);
@@ -866,12 +862,6 @@ document.addEventListener("DOMContentLoaded", async () => {
     await persistSettings({ theme: next }).catch(() => {});
   });
 
-  document.getElementById("dirToggle").addEventListener("click", async () => {
-    const next = document.documentElement.getAttribute("dir") === "ltr" ? "rtl" : "ltr";
-    applyThemeAndDir(document.documentElement.getAttribute("data-theme") || "dark", next);
-    await persistSettings({ dir: next }).catch(() => {});
-  });
-
   document.getElementById("onboardProfileBtn").addEventListener("click", () => {
     switchView("profile");
   });
@@ -1049,7 +1039,6 @@ document.addEventListener("DOMContentLoaded", async () => {
     try {
       await persistSettings({
         theme: document.getElementById("setTheme").value,
-        dir: document.getElementById("setDir").value,
         default_sync_limit: Number(document.getElementById("setSyncLimit").value || 25),
         auto_score_on_sync: document.getElementById("setAutoScore").value === "true",
         browser_engine: document.getElementById("setBrowserEngine").value,
