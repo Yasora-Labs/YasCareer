@@ -81,7 +81,9 @@ def test_d7_restore_preview_and_safety_copy(client: TestClient, tmp_path: Path) 
     prev = client.post("/api/restore/json", params={"dry_run": "true"}, json=backup).json()
     assert prev["dry_run"] and prev["backup"]["jobs"] == prev["current"]["jobs"] == 2
     res = client.post("/api/restore/json", json=backup).json()
-    assert Path(res["pre_restore_backup"]).exists()
+    safety = Path(res["pre_restore_backup"])
+    assert safety.exists()
+    assert (safety.stat().st_mode & 0o777) == 0o600
 
 
 def test_d11_demo_does_not_overwrite_profile(client: TestClient) -> None:
