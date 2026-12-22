@@ -13,6 +13,7 @@
     <link rel="stylesheet" href="/static/styles.css" />
   </head>
   <body>
+    <a class="skip-link" href="#main">Skip to content</a>
     <div class="app-shell">
       <aside class="sidebar glass-surface" aria-label="Primary navigation">
         <div class="brand">
@@ -64,7 +65,7 @@
         </div>
       </aside>
 
-      <main class="main-content">
+      <main id="main" tabindex="-1" class="main-content">
         <div id="offlineBanner" class="status-banner" hidden role="alert">
           Offline mode: local database and drafts remain available. External feed sync requires network access.
         </div>
