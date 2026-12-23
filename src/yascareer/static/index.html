@@ -423,6 +423,25 @@
               <div id="backupStatus" class="status-line" aria-live="polite"></div>
             </div>
           </div>
+          <div id="updatesPanel" class="panel glass-surface">
+            <h2>Updates</h2>
+            <p class="muted">Installed version <span id="updCurrent">-</span>. Checks GitHub Releases only; nothing about you is sent. Your data is never touched by an update.</p>
+            <label class="checkbox-label"><input id="updAuto" type="checkbox" /><span>Check for updates once a day</span></label>
+            <label class="checkbox-label"><input id="updBeta" type="checkbox" /><span>Include beta releases</span></label>
+            <div class="job-actions">
+              <button id="updCheckBtn" class="btn-primary" type="button">Check for updates</button>
+              <button id="updRollbackBtn" class="btn-secondary" type="button" hidden>Restore data backup</button>
+            </div>
+            <div id="updStatus" class="status-line" role="status" aria-live="polite"></div>
+            <label class="field">
+              <span>Access token for a private repository (read-only, optional)</span>
+              <input id="updToken" type="password" autocomplete="off" placeholder="Stored only on this device" />
+            </label>
+            <div class="job-actions">
+              <button id="updTokenSave" class="btn-secondary" type="button">Save token</button>
+              <button id="updTokenClear" class="btn-ghost" type="button">Remove token</button>
+            </div>
+          </div>
         </section>
       </main>
     </div>
@@ -435,6 +454,17 @@
       <div id="dialogBody" class="dialog-body"></div>
     </dialog>
 
+    <dialog id="updateDialog" class="glass-surface modal-dialog" aria-labelledby="updTitle">
+      <h2 id="updTitle">Update available</h2>
+      <p id="updVersions" class="muted"></p>
+      <div id="updNotes" class="dialog-body"></div>
+      <div id="updDialogStatus" class="status-line" role="status" aria-live="polite"></div>
+      <div class="job-actions">
+        <button id="updNow" class="btn-primary" type="button">Update now</button>
+        <button id="updLater" class="btn-secondary" type="button">Later</button>
+        <button id="updSkip" class="btn-ghost" type="button">Skip this version</button>
+      </div>
+    </dialog>
     <script src="/static/app.js" defer></script>
   </body>
 </html>

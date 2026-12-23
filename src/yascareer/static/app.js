@@ -1112,3 +1112,94 @@ document.addEventListener("DOMContentLoaded", async () => {
     setStatus("jobsStatus", "Data unavailable: the local server could not be reached.", true);
   }
 });
+
+// ---- Updates (server talks to GitHub; the page only calls /api/update/*) ----
+const UPDATE_MESSAGES = {
+  private: "Updates unavailable: repository is private, add an access token below.",
+  offline: "Could not reach GitHub. Try again later.",
+  up_to_date: "You are on the latest version.",
+  skipped: "You skipped the available version.",
+};
+
+async function initUpdates() {
+  const $ = (id) => document.getElementById(id);
+  if (!$("updCheckBtn")) return;
+  const dlg = $("updateDialog");
+  let offered = null;
+  const post = (path, body) => api(path, {
+    method: body === undefined ? "POST" : "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const offer = (info) => {
+    offered = info.latest;
+    $("updTitle").textContent = "Update available";
+    $("updVersions").textContent = `YasCareer ${info.current} \u2192 ${info.latest}`;
+    $("updNotes").textContent = info.notes || "No release notes.";
+    $("updDialogStatus").textContent = "";
+    if (typeof dlg.showModal === "function" && !dlg.open) dlg.showModal();
+  };
+  const refresh = async () => {
+    const st = await api("/api/update/status");
+    $("updCurrent").textContent = st.current;
+    $("updAuto").checked = st.update_auto_check;
+    $("updBeta").checked = st.update_beta_channel;
+    $("updRollbackBtn").hidden = !st.pending;
+    if (st.pending) {
+      setStatus("updStatus", `Update to ${st.pending.to} did not complete. You can restore the data backup.`, true);
+    }
+    return st;
+  };
+  const check = async (manual) => {
+    const info = await api(`/api/update/check?manual=${manual}`, { method: "POST" });
+    if (info.status === "available") {
+      offer(info);
+      if (manual) setStatus("updStatus", `Version ${info.latest} is available.`);
+    } else if (manual) {
+      setStatus("updStatus", UPDATE_MESSAGES[info.status] || "No update.", info.status === "private" || info.status === "offline");
+    }
+  };
+  $("updCheckBtn").addEventListener("click", () => check(true).catch((e) => setStatus("updStatus", e.message, true)));
+  for (const [id, key] of [["updAuto", "update_auto_check"], ["updBeta", "update_beta_channel"]]) {
+    $(id).addEventListener("change", () => post("/api/update/prefs", { [key]: $(id).checked }).catch((e) => setStatus("updStatus", e.message, true)));
+  }
+  $("updTokenSave").addEventListener("click", async () => {
+    try {
+      await post("/api/update/token", { token: $("updToken").value });
+      $("updToken").value = "";
+      setStatus("updStatus", "Token saved on this device.");
+    } catch (e) { setStatus("updStatus", e.message, true); }
+  });
+  $("updTokenClear").addEventListener("click", async () => {
+    await post("/api/update/token", { token: null });
+    setStatus("updStatus", "Token removed.");
+  });
+  $("updRollbackBtn").addEventListener("click", async () => {
+    try {
+      const r = await api("/api/update/rollback", { method: "POST" });
+      setStatus("updStatus", `Data restored. To go back to the old version run: ${r.reinstall}`);
+      $("updRollbackBtn").hidden = true;
+    } catch (e) { setStatus("updStatus", e.message, true); }
+  });
+  $("updLater").addEventListener("click", () => dlg.close());
+  $("updSkip").addEventListener("click", async () => {
+    await post("/api/update/skip", { version: offered }).catch(() => {});
+    dlg.close();
+  });
+  $("updNow").addEventListener("click", async () => {
+    $("updNow").disabled = true;
+    setStatus("updDialogStatus", "Downloading and verifying\u2026");
+    try {
+      const r = await api("/api/update/apply", { method: "POST" });
+      setStatus("updDialogStatus", `Installed ${r.to}. Restart YasCareer to finish. Your data was not changed.`);
+    } catch (e) {
+      setStatus("updDialogStatus", e.message, true);
+      $("updNow").disabled = false;
+    }
+  });
+  try {
+    await refresh();
+    await check(false); // silent unless an update is available; the server rate-limits to once per 24 h
+  } catch (_) { /* offline or server down: stay quiet */ }
+}
+document.addEventListener("DOMContentLoaded", initUpdates);

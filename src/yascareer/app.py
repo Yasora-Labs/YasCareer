@@ -16,7 +16,7 @@ from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.background import BackgroundTask
 
-from yascareer import __version__
+from yascareer import __version__, updater
 from yascareer.adapters import (
     BlockedSourceError,
     fetch_source_jobs,
@@ -67,6 +67,9 @@ from yascareer.models import (
     SettingsUpdate,
     SourceCreate,
     SourceUpdate,
+    UpdatePrefs,
+    UpdateSkip,
+    UpdateToken,
 )
 from yascareer.reminders import build_reminders
 from yascareer.repository import (
@@ -133,6 +136,7 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         app.state.db = conn
         app.state.db_path = get_db_path(db_path)
         app.state.worker = worker
+        app.state.pending_update = updater.finish_pending_update(conn)
         try:
             yield
         finally:
@@ -227,6 +231,50 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             return update_settings(app.state.db, payload.model_dump())
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    def _update_call(fn, *args, **kwargs):
+        try:
+            return fn(*args, **kwargs)
+        except (updater.UpdateError, ValueError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.get("/api/update/status")
+    def api_update_status() -> dict[str, Any]:
+        return {
+            "current": __version__,
+            "repo": updater.UPDATE_REPO,
+            "has_token": updater.get_token(app.state.db_path) is not None,
+            "pending": app.state.pending_update,
+            **updater.get_prefs(app.state.db),
+        }
+
+    @app.post("/api/update/check")
+    def api_update_check(manual: bool = False) -> dict[str, Any]:
+        return updater.check_for_updates(app.state.db, app.state.db_path, manual=manual)
+
+    @app.put("/api/update/prefs")
+    def api_update_prefs(payload: UpdatePrefs) -> dict[str, bool]:
+        return updater.set_prefs(app.state.db, payload.model_dump())
+
+    @app.put("/api/update/token")
+    def api_update_token(payload: UpdateToken) -> dict[str, bool]:
+        _update_call(updater.set_token, app.state.db_path, payload.token)
+        return {"has_token": bool(payload.token)}
+
+    @app.post("/api/update/skip")
+    def api_update_skip(payload: UpdateSkip) -> dict[str, str]:
+        _update_call(updater.skip_version, app.state.db, payload.version)
+        return {"skipped": payload.version}
+
+    @app.post("/api/update/apply")
+    def api_update_apply() -> dict[str, Any]:
+        return _update_call(updater.apply_update, app.state.db, app.state.db_path)
+
+    @app.post("/api/update/rollback")
+    def api_update_rollback() -> dict[str, Any]:
+        result = _update_call(updater.rollback_data, app.state.db, app.state.db_path)
+        app.state.pending_update = None
+        return result
 
     @app.get("/api/browser-engine")
     def api_browser_engine() -> dict[str, Any]:

@@ -1,4 +1,4 @@
-"""WCAG AA contrast for vendored Yasora design-system v0.4.0 tokens (dark + light, default lilac accent)."""
+"""WCAG AA contrast for vendored Yasora design-system tokens (dark + light, lilac accent)."""
 import re
 from pathlib import Path
 
