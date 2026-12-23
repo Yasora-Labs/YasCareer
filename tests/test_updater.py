@@ -68,7 +68,7 @@ def test_available_and_generic_headers(env):
     res = updater.check_for_updates(
         conn, db, client=_client({"/releases/latest": _release()}, seen)
     )
-    assert res["status"] == "available" and res["latest"] == "0.2.0" and res["current"] == "0.1.0"
+    assert res["status"] == "available" and res["latest"] == "0.2.0" and res["current"] == "0.1.1"
     h = seen[0].headers
     assert h["user-agent"] == "yasora-updater" and "authorization" not in h and not seen[0].content
 
@@ -230,7 +230,7 @@ def test_rollback_restores_data(env):
     conn.commit()
     out = updater.rollback_data(conn, db)
     assert conn.execute("SELECT display_name FROM profiles").fetchone()[0] == "Before"
-    assert out["reinstall"] == "pip install yascareer==0.1.0"
+    assert out["reinstall"] == "pip install yascareer==0.1.1"
 
 
 def test_api_status_and_private_message(monkeypatch, tmp_path):
@@ -248,7 +248,7 @@ def test_api_status_and_private_message(monkeypatch, tmp_path):
     with TestClient(create_app(tmp_path / "a.db")) as c:
         st = c.get("/api/update/status").json()
         assert (
-            st["current"] == "0.1.0"
+            st["current"] == "0.1.1"
             and st["has_token"] is False
             and st["update_auto_check"] is True
         )

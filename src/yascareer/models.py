@@ -72,6 +72,8 @@ class SettingsUpdate(BaseModel):
     auto_score_on_sync: bool | None = None
     onboarding_dismissed: bool | None = None
     browser_engine: str | None = None
+    ai_provider: str | None = None
+    ai_model: str | None = None
 
 
 class UpdatePrefs(BaseModel):

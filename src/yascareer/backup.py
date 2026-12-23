@@ -9,6 +9,7 @@ import sqlite3
 from pathlib import Path
 from typing import Any
 
+from yascareer import ai
 from yascareer.browser_adapter import ALLOWED_BROWSER_ENGINES
 from yascareer.db import utc_now
 from yascareer.repository import record_event
@@ -20,6 +21,8 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "auto_score_on_sync": True,
     "onboarding_dismissed": False,
     "browser_engine": "auto",
+    "ai_provider": "none",
+    "ai_model": "",
 }
 
 _ALLOWED_THEMES = frozenset({"dark", "light"})
@@ -74,6 +77,16 @@ def update_settings(conn: sqlite3.Connection, updates: dict[str, Any]) -> dict[s
         if engine not in ALLOWED_BROWSER_ENGINES:
             raise ValueError("browser_engine must be 'auto', 'http', or 'obscura'")
         validated["browser_engine"] = engine
+
+    if updates.get("ai_provider") is not None:
+        if updates["ai_provider"] not in ai.PROVIDERS:
+            raise ValueError("unknown AI provider")
+        validated["ai_provider"] = updates["ai_provider"]
+    if updates.get("ai_model") is not None:
+        model = str(updates["ai_model"]).strip()
+        if model and not ai.valid_model(model):
+            raise ValueError("that is not a valid model name")
+        validated["ai_model"] = model
 
     if validated:
         with conn:

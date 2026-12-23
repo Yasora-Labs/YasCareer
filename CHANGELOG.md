@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.1
+- Optional AI writing help for the CV and cover letter: a local Ollama model (install and pick it in Settings), Claude Code, Codex, OpenCode or Antigravity. Off by default; command line tools run with their own tools switched off; nothing is saved or sent until you press the button.
+- The cover letter and the CV for each application can be edited and saved on the Applications page.
+- Desktop apps for macOS, Windows and Linux, and an Android app that connects to YasCareer on your computer.
+
 ## 0.1.0 (release candidate, unreleased)
 - Local-first job discovery from authorized feeds (Arbeitnow, Remotive, Greenhouse), explainable scoring, dedupe, application workspace, interviews, rejection tracking, backup/restore/export, installable PWA, optional Obscura engine and local Ollama.
 - Security: SSRF guard for feeds, Host/Origin checks, upload and restore caps, HTML escaping, no-store API, 0600 database (audit YC-AUD-001..010).

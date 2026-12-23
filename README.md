@@ -30,7 +30,7 @@ It is a small web app served only on your own machine (`127.0.0.1`), with a SQLi
 - Backup and restore (JSON or SQLite), CSV and JSON export.
 - Dark and light theme, left-to-right and right-to-left, installable as a web app (PWA).
 - In-app update from GitHub Releases.
-- Optional: a local Ollama server for extra help, off unless you turn it on.
+- Optional AI writing help for the CV and cover letter, off unless you turn it on: a local Ollama model (installable from Settings), or Claude Code, Codex, OpenCode or Antigravity if you already use one. The cloud tools receive your profile and the job text.
 
 ## Platform status
 

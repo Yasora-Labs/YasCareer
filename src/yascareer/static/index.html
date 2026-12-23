@@ -400,6 +400,26 @@
               <div id="settingsStatus" class="status-line" aria-live="polite"></div>
             </form>
 
+            <form id="aiForm" class="panel glass-surface">
+              <h2>AI writing help</h2>
+              <p class="muted">Off by default. Ollama stays on this computer; the other choices send your profile and the job text to that company.</p>
+              <label class="field">
+                <span>Use</span>
+                <select id="aiProvider"></select>
+              </label>
+              <label class="field">
+                <span>Model (empty means the tool's default)</span>
+                <input id="aiModel" list="aiModels" autocomplete="off" />
+                <datalist id="aiModels"></datalist>
+              </label>
+              <div class="job-actions">
+                <button class="btn-primary" type="submit">Save AI choice</button>
+              </div>
+              <div id="aiStatus" class="status-line" aria-live="polite"></div>
+              <h3>Local models (Ollama)</h3>
+              <div id="aiOllama"></div>
+            </form>
+
             <div class="panel glass-surface">
               <h2>Backup, restore &amp; exports</h2>
               <p class="muted">Export your local data or restore from a previous JSON backup.</p>

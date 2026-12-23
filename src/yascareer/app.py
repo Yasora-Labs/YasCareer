@@ -16,7 +16,7 @@ from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.background import BackgroundTask
 
-from yascareer import __version__, inbox, rating, updater
+from yascareer import __version__, ai, inbox, rating, updater
 from yascareer.adapters import (
     BlockedSourceError,
     fetch_source_jobs,
@@ -811,6 +811,35 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         except ConfirmationRequiredError as exc:
             raise HTTPException(status_code=403, detail=str(exc)) from exc
         except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.get("/api/ai")
+    def api_ai() -> dict[str, Any]:
+        saved = get_settings(app.state.db)
+        return {**ai.status(), "provider": saved["ai_provider"], "model": saved["ai_model"]}
+
+    @app.post("/api/ai/pull")
+    def api_ai_pull(payload: dict[str, str]) -> dict[str, str]:
+        try:
+            ai.start_pull(payload.get("model", ""))
+        except ai.AIError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return {"status": "started"}
+
+    @app.post("/api/applications/{app_id}/ai-draft")
+    def api_ai_draft(app_id: int, payload: dict[str, str]) -> dict[str, str]:
+        kind = "cv" if payload.get("kind") == "cv" else "cover"
+        try:
+            found = get_application(app.state.db, app_id)
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        row = app.state.db.execute("SELECT * FROM jobs WHERE id = ?", (found["job_id"],)).fetchone()
+        saved = get_settings(app.state.db)
+        draft = found["cv_draft" if kind == "cv" else "cover_letter_draft"] or ""
+        prompt = ai.draft_prompt(kind, get_profile(app.state.db), dict(row) if row else {}, draft)
+        try:
+            return {"text": ai.generate(saved["ai_provider"], saved["ai_model"], prompt)}
+        except ai.AIError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     @app.post("/api/applications/{app_id}/submit")

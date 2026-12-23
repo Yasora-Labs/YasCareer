@@ -7,7 +7,6 @@ from pathlib import Path
 import pytest
 
 from yascareer.db import db_session, utc_now
-from yascareer.ollama_adapter import generate_factual_draft_with_ollama, is_ollama_enabled
 from yascareer.scoring import score_job
 from yascareer.worker import QueueWorker
 
@@ -84,14 +83,3 @@ async def test_queue_pause_resume_cancel_and_crash_recovery(tmp_path: Path) -> N
 
         processed = await worker.run_pending_once()
         assert processed == 1
-
-
-@pytest.mark.asyncio
-async def test_ollama_disabled_by_default(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv("YASCAREER_OLLAMA_ENABLED", raising=False)
-    assert is_ollama_enabled() is False
-    out = await generate_factual_draft_with_ollama(
-        profile={"display_name": "Test", "skills": ["python"]},
-        job={"title": "Backend Engineer", "company": "Acme"},
-    )
-    assert out is None

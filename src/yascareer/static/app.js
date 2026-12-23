@@ -105,7 +105,83 @@ async function persistSettings(partial) {
   return updated;
 }
 
+async function loadAi() {
+  const info = await api("/api/ai");
+  const provider = document.getElementById("aiProvider");
+  if (!provider) return;
+  const chosen = provider.dataset.touched ? provider.value : info.provider;
+  const choices = [["none", "Nothing (off)"], ["ollama", info.ollama.installed ? "Ollama (local)" : "Ollama (not installed)"]]
+    .concat(info.clis.map((c) => [c.id, c.available ? c.label : `${c.label} (not installed)`]));
+  provider.innerHTML = choices.map(([id, label]) => `<option value="${esc(id)}">${esc(label)}</option>`).join("");
+  provider.value = chosen;
+  const model = document.getElementById("aiModel");
+  if (!provider.dataset.touched) model.value = info.model;
+  document.getElementById("aiModels").innerHTML = info.ollama.models.map((m) => `<option value="${esc(m)}"></option>`).join("");
+
+  const box = document.getElementById("aiOllama");
+  if (!info.ollama.installed) {
+    box.innerHTML = '<p class="muted">Install Ollama first, open it, then reload this page.</p><a class="btn-secondary" href="https://ollama.com/download" target="_blank" rel="noopener">Get Ollama</a>';
+    return;
+  }
+  if (!info.ollama.running) {
+    box.innerHTML = '<p class="muted">Ollama is installed but not running. Open the Ollama app, then reload this page.</p>';
+    return;
+  }
+  box.innerHTML = "";
+  for (const item of info.ollama.catalog) {
+    const row = document.createElement("div");
+    row.className = "job-actions";
+    const have = info.ollama.models.includes(item.name);
+    const progress = info.ollama.pulls[item.name] || "";
+    const busy = progress.startsWith("starting") || progress.startsWith("downloading");
+    row.innerHTML = `<button class="btn-secondary" type="button">${have ? "Use" : "Install"}</button><span>${esc(item.name)} · ${esc(item.size)} · ${esc(item.note)} ${have ? "· installed" : esc(progress)}</span>`;
+    const button = row.querySelector("button");
+    button.disabled = busy;
+    button.addEventListener("click", async () => {
+      if (have) {
+        provider.value = "ollama";
+        provider.dataset.touched = "1";
+        model.value = item.name;
+        return;
+      }
+      await api("/api/ai/pull", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ model: item.name }),
+      });
+      loadAi();
+    });
+    box.appendChild(row);
+  }
+  if (Object.values(info.ollama.pulls).some((p) => p.startsWith("starting") || p.startsWith("downloading"))) {
+    setTimeout(loadAi, 3000);
+  }
+}
+
+document.getElementById("aiProvider")?.addEventListener("change", (event) => {
+  event.target.dataset.touched = "1";
+  document.getElementById("aiModel").value = "";
+});
+document.getElementById("aiForm")?.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const status = document.getElementById("aiStatus");
+  try {
+    await api("/api/settings", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        ai_provider: document.getElementById("aiProvider").value,
+        ai_model: document.getElementById("aiModel").value.trim(),
+      }),
+    });
+    status.textContent = "Saved";
+  } catch (err) {
+    status.textContent = err.message;
+  }
+});
+
 async function loadSettings() {
+  loadAi().catch(() => {});
   try {
     const s = await api("/api/settings");
     state.settings = s;
@@ -647,9 +723,18 @@ async function loadApplications() {
         </div>
         <a class="btn-ghost" href="/api/applications/${encodeURIComponent(app.id)}/export" target="_blank">Export Markdown</a>
       </div>
-      <div class="field">
-        <span>Cover letter draft (factual)</span>
-        <textarea rows="3" readonly aria-label="Cover letter draft (factual)"></textarea>
+      <label class="field">
+        <span>Cover letter</span>
+        <textarea rows="8" data-field="cover_letter_draft"></textarea>
+      </label>
+      <label class="field">
+        <span>CV for this job</span>
+        <textarea rows="8" data-field="cv_draft"></textarea>
+      </label>
+      <div class="job-actions">
+        <button class="btn-primary" data-action="save-text" type="button">Save text</button>
+        <button class="btn-secondary" data-action="ai-cover" type="button">Improve letter with AI</button>
+        <button class="btn-secondary" data-action="ai-cv" type="button">Improve CV with AI</button>
       </div>
       <div class="row-fields">
         <label class="field">
@@ -682,7 +767,8 @@ async function loadApplications() {
       if (histDetails.open) loadHistory(app.id, histDetails.querySelector("ol"));
     });
     card.querySelector(".job-title").textContent = `${app.job_title} — ${app.job_company}`;
-    card.querySelector("textarea").value = app.cover_letter_draft || "";
+    card.querySelector('[data-field="cover_letter_draft"]').value = app.cover_letter_draft || "";
+    card.querySelector('[data-field="cv_draft"]').value = app.cv_draft || "";
     card.querySelector('[data-field="follow_up_date"]').value = app.follow_up_date || "";
     card.querySelector('[data-field="response_notes"]').value = app.response_notes || "";
 
@@ -707,6 +793,45 @@ async function loadApplications() {
         statusEl.classList.add("text-err");
       }
     });
+
+    const say = (text, failed = false) => {
+      statusEl.textContent = text;
+      statusEl.classList.toggle("text-err", failed);
+    };
+    card.querySelector('[data-action="save-text"]').addEventListener("click", async () => {
+      try {
+        await api(`/api/applications/${app.id}`, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            cover_letter_draft: card.querySelector('[data-field="cover_letter_draft"]').value,
+            cv_draft: card.querySelector('[data-field="cv_draft"]').value,
+          }),
+        });
+        say("Saved");
+      } catch (err) {
+        say(err.message, true);
+      }
+    });
+    for (const [action, kind, field] of [["ai-cover", "cover", "cover_letter_draft"], ["ai-cv", "cv", "cv_draft"]]) {
+      const button = card.querySelector(`[data-action="${action}"]`);
+      button.addEventListener("click", async () => {
+        button.disabled = true;
+        say("Writing… this can take a minute");
+        try {
+          const { text } = await api(`/api/applications/${app.id}/ai-draft`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ kind }),
+          });
+          card.querySelector(`[data-field="${field}"]`).value = text;
+          say("Check the text, then press Save text");
+        } catch (err) {
+          say(err.message, true);
+        }
+        button.disabled = false;
+      });
+    }
 
     const confirmBtn = card.querySelector('[data-action="confirm"]');
     if (confirmBtn) {
