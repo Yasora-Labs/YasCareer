@@ -22,7 +22,7 @@ def test_pwa_manifest_icons_and_html_wiring(tmp_path: Path) -> None:
         idx = client.get("/")
         assert idx.status_code == 200
         assert 'rel="manifest" href="/manifest.webmanifest"' in idx.text
-        assert 'name="theme-color" content="#180a12"' in idx.text
+        assert 'name="theme-color" content="#15100d"' in idx.text
         assert 'rel="apple-touch-icon" href="/static/icons/icon-192.png"' in idx.text
         assert 'id="installAppBtn"' in idx.text
         assert 'id="pwaStatus"' in idx.text
@@ -46,8 +46,8 @@ def test_pwa_manifest_icons_and_html_wiring(tmp_path: Path) -> None:
         assert manifest["short_name"] == "YasCareer"
         assert manifest["start_url"] == "/"
         assert manifest["display"] == "standalone"
-        assert manifest["theme_color"] == "#180a12"
-        assert manifest["background_color"] == "#180a12"
+        assert manifest["theme_color"] == "#15100d"
+        assert manifest["background_color"] == "#15100d"
 
         icons_by_sizes = {icon["sizes"]: icon for icon in manifest["icons"]}
         assert "192x192" in icons_by_sizes
