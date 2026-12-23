@@ -10,3 +10,6 @@
 - UI: accent switched from gold to the YasMemora lilac (#bdb4ea dark, #5b4bc4 light) by vendoring the unpushed design-system v0.5.0 tokens (pinned commit 169a708); contrast checked >= 4.5:1 in tests.
 - PWA icons (SVG, 192 and 512 PNG) recoloured to the lilac accent #bdb4ea on #101116; mark shape unchanged.
 - In-app updates from GitHub Releases: daily or manual check, glass dialog (Update now / Later / Skip this version), SHA256-verified install via pip with a pre-update data backup, optional read-only token for private repos, beta toggle; see docs/RELEASING.md.
+
+## Unreleased
+- Desktop apps (pywebview + PyInstaller) for macOS, Windows, Linux with a CI build matrix; "Open with" file associations; per-OS update assets; local 1-5 star rating. See docs/BUILD_DESKTOP.md.

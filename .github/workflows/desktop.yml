@@ -1,0 +1,117 @@
+name: desktop
+# Builds desktop apps on macOS, Windows and Linux. Does NOT tag, release or publish anything:
+# attach the artifacts to a release yourself (docs/BUILD_DESKTOP.md).
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: ["packaging/**", ".github/workflows/desktop.yml", "src/yascareer/desktop.py", "pyproject.toml"]
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: macos-latest, key: macos-arm64}
+          - {os: macos-15-intel, key: macos-x64}
+          - {os: windows-latest, key: windows-x64}
+          - {os: ubuntu-22.04, key: linux-x64}
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with: {python-version: "3.12"}
+      - name: Install
+        shell: bash
+        run: |
+          if [ "${{ runner.os }}" = "Linux" ]; then
+            uv sync --frozen --dev --group desktop --group desktop-linux
+            sudo apt-get update && sudo apt-get install -y desktop-file-utils libfuse2 libxcb-cursor0 libxkbcommon-x11-0 libegl1 libnss3 libxcomposite1 libxdamage1 libxrandr2 libxtst6 libasound2 libxkbfile1
+          else
+            uv sync --frozen --dev --group desktop
+          fi
+      - name: Test
+        shell: bash
+        # The public-candidate test shells out to bash scripts, which fails on Windows runners
+        # (unrelated to the desktop build); the rest of the suite still runs there.
+        run: |
+          if [ "${{ runner.os }}" = "Windows" ]; then X="--deselect tests/test_packaging.py::test_make_public_candidate_excludes_internal_files"; fi
+          uv run pytest -q $X
+      - name: Freeze
+        shell: bash
+        run: |
+          VERSION=$(uv run python -c "import yascareer;print(yascareer.__version__)")
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          uv run pyinstaller --noconfirm --distpath dist-desktop --workpath build-desktop packaging/yascareer.spec
+      - name: Smoke-test the frozen app (starts server, opens a file argument)
+        shell: bash
+        run: |
+          printf '%s' '%PDF-1.4 ci' > "$RUNNER_TEMP/ci.pdf"
+          export YASCAREER_DB_PATH="$RUNNER_TEMP/smoke/y.db"
+          case "${{ runner.os }}" in
+            macOS) BIN=dist-desktop/YasCareer.app/Contents/MacOS/YasCareer;;
+            Windows) BIN=dist-desktop/YasCareer/YasCareer.exe;;
+            Linux) BIN=dist-desktop/YasCareer/YasCareer;;
+          esac
+          "$BIN" --smoke "$RUNNER_TEMP/ci.pdf" || true
+          cat "$RUNNER_TEMP/smoke/smoke.json"; echo
+          grep -q '"ok": true' "$RUNNER_TEMP/smoke/smoke.json"
+      - name: Package (macOS dmg)
+        if: runner.os == 'macOS'
+        run: |
+          arch=$([ "$(uname -m)" = arm64 ] && echo arm64 || echo x64)
+          mkdir -p out && hdiutil create -volname YasCareer -srcfolder dist-desktop/YasCareer.app -ov -format UDZO "out/YasCareer-$VERSION-macos-$arch.dmg"
+      - name: Package (Windows installer + portable zip)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory out | Out-Null
+          if (-not (Get-Command iscc -ErrorAction SilentlyContinue)) { choco install innosetup -y --no-progress; $env:PATH += ";C:\Program Files (x86)\Inno Setup 6" }
+          iscc "/DAppVersion=$env:VERSION" "/DSourceDir=$PWD\dist-desktop\YasCareer" packaging\windows\yascareer.iss
+          Move-Item "dist-desktop\YasCareer-$env:VERSION-windows-x64-setup.exe" out\
+          Compress-Archive dist-desktop\YasCareer "out\YasCareer-$env:VERSION-windows-x64-portable.zip"
+      - name: Package (Linux AppImage + deb)
+        if: runner.os == 'Linux'
+        run: |
+          mkdir -p out
+          # AppDir
+          A=AppDir; mkdir -p $A/usr/bin $A/usr/share/applications $A/usr/share/icons/hicolor/512x512/apps
+          cp -r dist-desktop/YasCareer $A/usr/lib-yascareer
+          ln -s ../lib-yascareer/YasCareer $A/usr/bin/yascareer
+          sed 's/^Exec=.*/Exec=yascareer %F/' packaging/linux/yascareer.desktop > $A/yascareer.desktop
+          cp $A/yascareer.desktop $A/usr/share/applications/
+          cp src/yascareer/static/icons/icon-512.png $A/yascareer.png
+          cp src/yascareer/static/icons/icon-512.png $A/usr/share/icons/hicolor/512x512/apps/yascareer.png
+          printf '#!/bin/sh\nHERE="$(dirname "$(readlink -f "$0")")"\nexec "$HERE/usr/lib-yascareer/YasCareer" "$@"\n' > $A/AppRun; chmod +x $A/AppRun
+          curl -fsSL -o appimagetool https://github.com/AppImage/appimagetool/releases/download/1.9.0/appimagetool-x86_64.AppImage
+          echo "46fdd785094c7f6e545b61afcfb0f3d98d8eab243f644b4b17698c01d06083d1  appimagetool" | sha256sum -c -
+          chmod +x appimagetool
+          ARCH=x86_64 ./appimagetool --appimage-extract-and-run $A "out/YasCareer-$VERSION-linux-x86_64.AppImage"
+          # .deb
+          D=debroot; mkdir -p $D/DEBIAN $D/opt/yascareer $D/usr/bin $D/usr/share/applications $D/usr/share/icons/hicolor/512x512/apps
+          cp -r dist-desktop/YasCareer/. $D/opt/yascareer/
+          ln -s /opt/yascareer/YasCareer $D/usr/bin/yascareer
+          cp packaging/linux/yascareer.desktop $D/usr/share/applications/
+          cp src/yascareer/static/icons/icon-512.png $D/usr/share/icons/hicolor/512x512/apps/yascareer.png
+          printf 'Package: yascareer\nVersion: %s\nSection: utils\nPriority: optional\nArchitecture: amd64\nMaintainer: Yasora Labs <noreply@users.noreply.github.com>\nDescription: YasCareer local-first job search workspace\n' "$VERSION" > $D/DEBIAN/control
+          dpkg-deb --build --root-owner-group $D "out/YasCareer-$VERSION-linux-amd64.deb"
+      - name: Checksums
+        shell: bash
+        run: cd out && (sha256sum * 2>/dev/null || shasum -a 256 *) | tee "SHA256SUMS-${{ matrix.key }}.txt"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: yascareer-${{ matrix.key }}
+          path: out/*
+          if-no-files-found: error
+  checksums:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: {path: all, pattern: yascareer-*, merge-multiple: true}
+      - name: Merge into one SHA256SUMS (the file the in-app updater reads)
+        run: |
+          cd all && cat SHA256SUMS-*.txt | sort -k2 > SHA256SUMS && rm SHA256SUMS-*.txt && cat SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with: {name: SHA256SUMS, path: all/SHA256SUMS}

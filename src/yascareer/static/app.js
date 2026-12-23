@@ -1191,7 +1191,7 @@ async function initUpdates() {
     setStatus("updDialogStatus", "Downloading and verifying\u2026");
     try {
       const r = await api("/api/update/apply", { method: "POST" });
-      setStatus("updDialogStatus", `Installed ${r.to}. Restart YasCareer to finish. Your data was not changed.`);
+      setStatus("updDialogStatus", `${r.status === "downloaded" ? `Downloaded and verified ${r.to}. Open this installer to finish: ${r.path}` : `Installed ${r.to}. Restart YasCareer to finish.`} Your data was not changed.`);
     } catch (e) {
       setStatus("updDialogStatus", e.message, true);
       $("updNow").disabled = false;
@@ -1203,3 +1203,115 @@ async function initUpdates() {
   } catch (_) { /* offline or server down: stay quiet */ }
 }
 document.addEventListener("DOMContentLoaded", initUpdates);
+
+// ---- Rating (local only) + "Open with" inbox ----
+const STAR_PATH = "M12 2.8l2.9 6 6.6.9-4.8 4.6 1.2 6.5L12 17.6l-5.9 3.2 1.2-6.5L2.5 9.7l6.6-.9z";
+
+function makeStars(group, onPick) {
+  const rtl = () => getComputedStyle(group).direction === "rtl";
+  const btns = [1, 2, 3, 4, 5].map((n) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.setAttribute("role", "radio");
+    b.setAttribute("aria-label", `${n} ${n === 1 ? "star" : "stars"}`);
+    b.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${STAR_PATH}"/></svg>`;
+    b.addEventListener("click", () => onPick(n));
+    b.addEventListener("keydown", (e) => {
+      const step = { ArrowRight: rtl() ? -1 : 1, ArrowLeft: rtl() ? 1 : -1, ArrowUp: 1, ArrowDown: -1 }[e.key];
+      if (!step) return;
+      e.preventDefault();
+      const next = btns[Math.min(4, Math.max(0, n - 1 + step))];
+      next.focus();
+      onPick(Number(next.getAttribute("aria-label")[0]));
+    });
+    group.append(b);
+    return b;
+  });
+  return (value) => btns.forEach((b, i) => {
+    b.classList.toggle("is-on", i < (value || 0));
+    b.setAttribute("aria-checked", String(i + 1 === value));
+    b.tabIndex = i + 1 === (value || 1) ? 0 : -1;
+  });
+}
+
+async function initRating() {
+  const $ = (id) => document.getElementById(id);
+  if (!$("ratingPanel")) return;
+  const send = (method, path, body) => api(path, {
+    method, headers: { "Content-Type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const dlg = $("ratingDialog");
+  const sets = [];
+  const show = (r) => {
+    $("ratVersion").textContent = r.version;
+    sets.forEach((f) => f(r.stars));
+    for (const id of ["ratStar", "ratDlgStar"]) $(id).href = r.star_url;
+    for (const id of ["ratReview", "ratDlgReview"]) $(id).href = r.review_url;
+    const rated = r.rated_version === r.version;
+    $("ratFollow").hidden = !rated;
+    $("ratDlgFollow").hidden = !rated;
+  };
+  const pick = async (n) => {
+    try {
+      show(await send("PUT", "/api/rating", { stars: n }));
+      setStatus("ratStatus", `Thanks. Saved ${n} of 5 on this device.`);
+    } catch (e) { setStatus("ratStatus", e.message, true); }
+  };
+  document.querySelectorAll("[data-stars]").forEach((g) => sets.push(makeStars(g, pick)));
+  let r = await api("/api/rating");
+  show(r);
+  const close = (never) => { dlg.close(); send("POST", "/api/rating/prompted", { never }).catch(() => {}); };
+  $("ratLater").addEventListener("click", () => close(false));
+  $("ratNever").addEventListener("click", () => close(true));
+  if (r.show_prompt) {
+    // Gentle: wait, never interrupt another dialog, and count the prompt once per version.
+    setTimeout(async () => {
+      if (document.querySelector("dialog[open]") || typeof dlg.showModal !== "function") return;
+      dlg.showModal();
+      await send("POST", "/api/rating/prompted", { never: false }).catch(() => {});
+    }, 20000);
+  }
+}
+
+async function initInbox() {
+  const $ = (id) => document.getElementById(id);
+  const dlg = $("openFileDialog");
+  if (!dlg) return;
+  let current = null;
+  const poll = async () => {
+    if (dlg.open) return;
+    let items;
+    try { items = await api("/api/inbox"); } catch (_) { return; }
+    if (!items.length || document.querySelector("dialog[open]")) return;
+    current = items[0];
+    $("ofText").textContent = current.kind === "cv"
+      ? `"${current.name}" was opened with YasCareer. Load it into the CV import? Nothing is imported until you confirm there.`
+      : `"${current.name}" was opened with YasCareer. Load it into the backup restore? You will see a preview before anything changes.`;
+    dlg.showModal();
+  };
+  const drop = () => api(`/api/inbox/${current.id}`, { method: "DELETE" }).catch(() => {});
+  $("ofDismiss").addEventListener("click", async () => { await drop(); dlg.close(); });
+  $("ofLoad").addEventListener("click", async () => {
+    const f = current;
+    try {
+      const res = await fetch(`/api/inbox/${f.id}/content`);
+      if (!res.ok) throw new Error("The file can no longer be read.");
+      const type = { pdf: "application/pdf", json: "application/json" }[f.name.split(".").pop().toLowerCase()] || "text/plain";
+      const dt = new DataTransfer();
+      dt.items.add(new File([await res.blob()], f.name, { type }));
+      const isCv = f.kind === "cv";
+      document.querySelector(`[data-view="${isCv ? "profile" : "settings"}"]`).click();
+      $(isCv ? "cvFileInput" : "restoreFileInput").files = dt.files;
+      setStatus(isCv ? "cvImportStatus" : "backupStatus",
+        isCv ? `Loaded ${f.name}. Press "Parse into profile" to import.` : `Loaded ${f.name}. Press "Restore JSON backup" to preview.`);
+      await drop();
+      dlg.close();
+    } catch (e) {
+      setStatus("ofText", e.message, true);
+    }
+  });
+  poll();
+  setInterval(poll, 4000);
+  window.addEventListener("focus", poll);
+}
+document.addEventListener("DOMContentLoaded", () => { initRating().catch(() => {}); initInbox(); });
