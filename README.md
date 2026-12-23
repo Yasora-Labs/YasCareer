@@ -36,7 +36,7 @@ It is a small web app served only on your own machine (`127.0.0.1`), with a SQLi
 
 | Ready | In development | Open |
 |---|---|---|
-| macOS (release 0.1.0, run from the browser) | Linux, Windows, macOS Intel; Android and iPhone browsers (emulated only) | Native mobile apps |
+| macOS (release 0.1.0, run from the browser); macOS Apple silicon desktop app (built and smoke-tested locally); Linux amd64 `.deb` (installed and smoke-tested in Docker) | Windows desktop app (built in CI, installer not run on a clean PC); macOS Intel (built in CI, not run); Android app (emulator, connects to a YasCareer server, `mobile/`); iPhone app (simulator shows the connect screen only) | Store releases; running the backend on the phone |
 
 ## Install
 
