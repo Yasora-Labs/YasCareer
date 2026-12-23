@@ -17,18 +17,18 @@
   --radius: 28px;
   --shadow: none;
 }
-/* Owner reference (YasMemora, measured from its screenshot): warm brown neutrals taken from the YasCareer logo tile in dark mode.
+/* Owner reference (YasMemora, measured from its screenshot): navy neutrals taken from the YasCareer logo tile in dark mode.
    Dark only: the light theme keeps the DS tokens. */
 [data-theme="dark"] {
-  --yas-color-bg: #15100d;
-  --yas-color-surface: #1e1713;
-  --yas-color-surface-raised: #2b221c;
+  --yas-color-bg: #0c1424;
+  --yas-color-surface: #121d31;
+  --yas-color-surface-raised: #1b2943;
   --yas-color-border: #ffffff1a;
-  --yas-color-glass-subtle: #261d1799;
-  --yas-color-glass-balanced: #261d17cc;
-  --yas-color-glass-strong: #261d17e8;
-  --yas-color-glass-solid: #1e1713;
-  --yas-color-glass-edge: #e3c3a32e;
+  --yas-color-glass-subtle: #15223a99;
+  --yas-color-glass-balanced: #15223acc;
+  --yas-color-glass-strong: #15223ae8;
+  --yas-color-glass-solid: #121d31;
+  --yas-color-glass-edge: #97bdf22e;
 }
 *,
 *::before,
