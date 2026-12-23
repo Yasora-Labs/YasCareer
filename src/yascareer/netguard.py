@@ -6,7 +6,9 @@ import asyncio
 import ipaddress
 import re
 import socket
+from collections.abc import Mapping
 from urllib.parse import urljoin, urlparse
+from urllib.robotparser import RobotFileParser
 
 import httpx
 
@@ -77,17 +79,25 @@ async def guarded_get(
     check_dns: bool = True,
     allow_private: bool = False,
     max_bytes: int = MAX_RESPONSE_BYTES,
+    headers: Mapping[str, str] | None = None,
 ) -> httpx.Response:
     """GET with per-hop validation, manual redirects (http/https only) and a body size cap.
+
+    Extra ``headers`` (API key, conditional validators) are only sent to the original host,
+    never to a host reached through a redirect.
 
     shortcut: DNS is checked before connecting, not pinned to the connection, so a rebinding
     resolver could still race it; upgrade by connecting to the validated IP if that matters.
     """
     current = url
+    origin_host = (urlparse(url).hostname or "").lower()
     for _ in range(MAX_REDIRECTS + 1):
         if not allow_private:
             await (check_url_resolved(current) if check_dns else _noop(check_url_literal, current))
-        async with client.stream("GET", current, follow_redirects=False) as resp:
+        hop_headers = headers if (urlparse(current).hostname or "").lower() == origin_host else None
+        async with client.stream(
+            "GET", current, headers=hop_headers, follow_redirects=False
+        ) as resp:
             if resp.is_redirect and resp.headers.get("location"):
                 current = urljoin(current, resp.headers["location"])
                 continue
@@ -109,3 +119,33 @@ async def guarded_get(
 
 async def _noop(fn, arg):
     fn(arg)
+
+
+async def robots_allowed(
+    client: httpx.AsyncClient,
+    url: str,
+    *,
+    user_agent: str = "YasCareer",
+    check_dns: bool = True,
+    allow_private: bool = False,
+) -> bool:
+    """Return True when the site's robots.txt permits fetching ``url`` for ``user_agent``.
+
+    Follows RFC 9309: a missing robots.txt (4xx) allows access; an unreachable one (5xx,
+    429, network failure) is treated as "disallow all" so we never fetch on a guess.
+    """
+    parsed = urlparse(url)
+    robots_url = f"{parsed.scheme}://{parsed.netloc}/robots.txt"
+    try:
+        resp = await guarded_get(
+            client, robots_url, check_dns=check_dns, allow_private=allow_private, max_bytes=512_000
+        )
+    except (httpx.HTTPError, UnsafeTargetError):
+        return False
+    if resp.status_code == 429 or resp.status_code >= 500:
+        return False
+    if resp.status_code >= 400:
+        return True
+    parser = RobotFileParser()
+    parser.parse(resp.text.splitlines())
+    return parser.can_fetch(user_agent, url)

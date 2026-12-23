@@ -58,6 +58,18 @@ class SourceCreate(BaseModel):
     enabled: bool = True
 
 
+class SourceDetect(BaseModel):
+    url: str
+    add: bool = False
+    name: str | None = None
+
+
+class PresetToggle(BaseModel):
+    enabled: bool
+    key: str | None = None
+    pack: str | None = None
+
+
 class SourceUpdate(BaseModel):
     name: str | None = None
     config: dict[str, Any] | None = None

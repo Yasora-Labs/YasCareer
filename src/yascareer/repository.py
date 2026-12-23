@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from yascareer.adapters import NormalizedJob
+from yascareer.adapters import NormalizedJob, adapter_priority
 from yascareer.db import redact_sensitive, utc_now
 
 
@@ -141,6 +142,12 @@ def upsert_jobs(
     inserted = 0
     updated = 0
     duplicates = 0
+    src = (
+        conn.execute("SELECT adapter_type FROM sources WHERE id = ?", (source_id,)).fetchone()
+        if source_id is not None
+        else None
+    )
+    priority = adapter_priority(src["adapter_type"] if src else None)
     with conn:
         for job in jobs:
             existing_url = conn.execute(
@@ -174,24 +181,30 @@ def upsert_jobs(
                 updated += 1
                 continue
 
-            dup_row = conn.execute(
-                "SELECT id FROM jobs WHERE dedupe_key = ? AND duplicate_of_id IS NULL "
-                "ORDER BY id ASC LIMIT 1",
+            existing = conn.execute(
+                "SELECT id, source_priority, posting_status FROM jobs "
+                "WHERE dedupe_key = ? AND duplicate_of_id IS NULL ORDER BY id ASC LIMIT 1",
                 (job.dedupe_key,),
             ).fetchone()
-            dup_of = dup_row["id"] if dup_row else None
-            if dup_of is not None:
+            # A direct company-ATS record (or any live record replacing a stale one)
+            # becomes the canonical copy; otherwise the first-seen record stays canonical.
+            replaces_existing = existing is not None and (
+                priority > existing["source_priority"] or existing["posting_status"] != "active"
+            )
+            dup_of = existing["id"] if existing is not None and not replaces_existing else None
+            if existing is not None:
                 duplicates += 1
 
-            conn.execute(
+            cur = conn.execute(
                 """
                 INSERT INTO jobs (
                     source_id, external_id, canonical_url, dedupe_key, duplicate_of_id,
                     title, company, location, country, work_model, travel_required,
                     languages_json, seniority, salary_min, salary_max, salary_currency,
                     description, requirements_json, posting_status,
-                    discovered_at, last_seen_at, posted_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?)
+                    discovered_at, last_seen_at, posted_at, source_priority
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active',
+                          ?, ?, ?, ?)
                 """,
                 (
                     source_id,
@@ -215,10 +228,76 @@ def upsert_jobs(
                     now,
                     now,
                     job.posted_at,
+                    priority,
                 ),
             )
+            if replaces_existing:
+                new_id = cur.lastrowid
+                # keep the user's saved/shortlisted marks on the new canonical record
+                flags = conn.execute(
+                    "SELECT MAX(saved), MAX(shortlisted) FROM jobs WHERE dedupe_key = ?",
+                    (job.dedupe_key,),
+                ).fetchone()
+                conn.execute(
+                    "UPDATE jobs SET duplicate_of_id = ? WHERE dedupe_key = ? AND id != ?",
+                    (new_id, job.dedupe_key, new_id),
+                )
+                conn.execute(
+                    "UPDATE jobs SET saved = ?, shortlisted = ? WHERE id = ?",
+                    (flags[0] or 0, flags[1] or 0, new_id),
+                )
             inserted += 1
     return {"inserted": inserted, "updated": updated, "duplicates": duplicates}
+
+
+def _cutoff(days: int, now: datetime | None = None) -> str:
+    moment = (now or datetime.now(timezone.utc)) - timedelta(days=days)
+    return moment.replace(microsecond=0).isoformat()
+
+
+def expire_stale_jobs(
+    conn: sqlite3.Connection,
+    *,
+    stale_after_days: int = 14,
+    expired_after_days: int = 30,
+    now: datetime | None = None,
+) -> dict[str, int]:
+    """Age out jobs no source has re-listed: active -> stale -> expired."""
+    with conn:
+        expired = conn.execute(
+            "UPDATE jobs SET posting_status = 'expired' "
+            "WHERE posting_status IN ('active', 'stale') AND last_seen_at < ?",
+            (_cutoff(expired_after_days, now),),
+        ).rowcount
+        stale = conn.execute(
+            "UPDATE jobs SET posting_status = 'stale' "
+            "WHERE posting_status = 'active' AND last_seen_at < ?",
+            (_cutoff(stale_after_days, now),),
+        ).rowcount
+    return {"stale": stale, "expired": expired}
+
+
+def expire_missing_jobs(conn: sqlite3.Connection, source_id: int, seen_urls: set[str]) -> int:
+    """Expire a source's live jobs that a complete listing no longer contains."""
+    rows = conn.execute(
+        "SELECT id, canonical_url FROM jobs "
+        "WHERE source_id = ? AND posting_status IN ('active', 'stale')",
+        (source_id,),
+    ).fetchall()
+    gone = [r["id"] for r in rows if r["canonical_url"] not in seen_urls]
+    with conn:
+        for job_id in gone:
+            conn.execute("UPDATE jobs SET posting_status = 'expired' WHERE id = ?", (job_id,))
+    return len(gone)
+
+
+def touch_source_jobs(conn: sqlite3.Connection, source_id: int) -> int:
+    """Mark a source's live jobs as seen now (used when the server answers 304 Not Modified)."""
+    with conn:
+        return conn.execute(
+            "UPDATE jobs SET last_seen_at = ? WHERE source_id = ? AND posting_status = 'active'",
+            (utc_now(), source_id),
+        ).rowcount
 
 
 def _row_to_job(row: sqlite3.Row) -> dict[str, Any]:

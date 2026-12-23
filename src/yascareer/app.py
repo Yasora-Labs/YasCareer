@@ -19,7 +19,7 @@ from starlette.background import BackgroundTask
 from yascareer import __version__, ai, inbox, rating, updater
 from yascareer.adapters import (
     BlockedSourceError,
-    fetch_source_jobs,
+    RateLimitedError,
     resolve_source_url,
     validate_source_connection,
 )
@@ -33,6 +33,7 @@ from yascareer.applications import (
     submit_application_with_confirmation,
     update_application,
 )
+from yascareer.ats_detect import DetectionError, detect_ats_source
 from yascareer.backup import (
     create_sqlite_backup_file,
     export_applications_csv,
@@ -62,17 +63,20 @@ from yascareer.models import (
     EmailImportRequest,
     InterviewCreate,
     InterviewUpdate,
+    PresetToggle,
     ProfileUpdate,
     RatingIn,
     RatingPrompted,
     SearchProfileCreate,
     SettingsUpdate,
     SourceCreate,
+    SourceDetect,
     SourceUpdate,
     UpdatePrefs,
     UpdateSkip,
     UpdateToken,
 )
+from yascareer.presets import list_packs, set_presets_enabled
 from yascareer.reminders import build_reminders
 from yascareer.repository import (
     get_dashboard_stats,
@@ -82,8 +86,8 @@ from yascareer.repository import (
     record_event,
     search_jobs,
     update_profile,
-    upsert_jobs,
 )
+from yascareer.source_sync import mark_source_failure, sync_source
 from yascareer.worker import QueueWorker
 
 STATIC_DIR = Path(__file__).parent / "static"
@@ -138,6 +142,9 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         app.state.db = conn
         app.state.db_path = get_db_path(db_path)
         app.state.worker = worker
+        # test seams: an injected httpx client / page adapter replaces the real network
+        app.state.source_http_client = None
+        app.state.page_adapter = None
         app.state.pending_update = updater.finish_pending_update(conn)
         try:
             yield
@@ -631,51 +638,96 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         row = conn.execute("SELECT * FROM sources WHERE id = ?", (source_id,)).fetchone()
         if row is None:
             raise HTTPException(status_code=404, detail="Source not found")
-
-        config = json.loads(row["config_json"] or "{}")
-        now = utc_now()
         try:
-            normalized = await fetch_source_jobs(
-                row["adapter_type"],
-                config,
-                rate_limit_seconds=float(row["rate_limit_seconds"]),
+            result = await sync_source(
+                conn,
+                row,
                 limit=limit,
+                client=app.state.source_http_client,
+                page_adapter=app.state.page_adapter,
             )
-            counts = upsert_jobs(conn, source_id, normalized)
             app.state.worker._score_all_active()
-            with conn:
-                conn.execute(
-                    "UPDATE sources SET last_run_at = ?, last_status = 'ok', "
-                    "last_error = NULL, updated_at = ? WHERE id = ?",
-                    (now, now, source_id),
-                )
-                record_event(
-                    conn,
-                    "source",
-                    source_id,
-                    "source_synced",
-                    f"Synced {len(normalized)} jobs from {row['name']}",
-                    counts,
-                )
-            return {"source_id": source_id, "fetched": len(normalized), **counts}
+            return result
         except BlockedSourceError as exc:
-            err = redact_sensitive(str(exc))
-            with conn:
-                conn.execute(
-                    "UPDATE sources SET last_run_at = ?, last_status = 'blocked', "
-                    "last_error = ?, updated_at = ? WHERE id = ?",
-                    (now, err, now, source_id),
-                )
+            err = mark_source_failure(conn, source_id, exc)
             raise HTTPException(status_code=403, detail=err) from exc
+        except RateLimitedError as exc:
+            err = mark_source_failure(conn, source_id, exc)
+            headers = {"Retry-After": str(int(exc.retry_after) + 1)} if exc.retry_after else None
+            raise HTTPException(status_code=429, detail=err, headers=headers) from exc
         except Exception as exc:
-            err = redact_sensitive(str(exc))
-            with conn:
-                conn.execute(
-                    "UPDATE sources SET last_run_at = ?, last_status = 'error', "
-                    "last_error = ?, updated_at = ? WHERE id = ?",
-                    (now, err, now, source_id),
-                )
+            err = mark_source_failure(conn, source_id, exc)
             raise HTTPException(status_code=502, detail=err) from exc
+
+    @app.get("/api/sources/presets")
+    def api_source_presets() -> dict[str, Any]:
+        return {"packs": list_packs(app.state.db)}
+
+    @app.post("/api/sources/presets/toggle")
+    def api_toggle_presets(payload: PresetToggle) -> dict[str, Any]:
+        try:
+            touched = set_presets_enabled(
+                app.state.db, enabled=payload.enabled, key=payload.key, pack=payload.pack
+            )
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail="Unknown preset or pack") from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return {"source_ids": touched, "packs": list_packs(app.state.db)}
+
+    @app.post("/api/sources/detect")
+    async def api_detect_source(payload: SourceDetect) -> dict[str, Any]:
+        try:
+            result = await detect_ats_source(
+                payload.url,
+                client=app.state.source_http_client,
+                page_adapter=app.state.page_adapter,
+            )
+        except BlockedSourceError as exc:
+            raise HTTPException(status_code=403, detail=redact_sensitive(str(exc))) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=redact_sensitive(str(exc))) from exc
+        except DetectionError as exc:
+            raise HTTPException(status_code=502, detail=redact_sensitive(str(exc))) from exc
+
+        result["added"] = False
+        result["source_id"] = None
+        if not (payload.add and result["detected"]):
+            return result
+        if not result["validation"]["ok"]:
+            result["message"] = f"Not added: {result['validation']['message']}"
+            return result
+
+        conn = app.state.db
+        for row in conn.execute(
+            "SELECT id, config_json FROM sources WHERE adapter_type = ?",
+            (result["adapter_type"],),
+        ).fetchall():
+            if json.loads(row["config_json"] or "{}") == result["config"]:
+                result["source_id"] = row["id"]
+                result["message"] = "This company is already tracked."
+                return result
+        now = utc_now()
+        with conn:
+            cur = conn.execute(
+                """
+                INSERT INTO sources (
+                    name, adapter_type, config_json, rate_limit_seconds,
+                    enabled, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, 1, ?, ?)
+                """,
+                (
+                    (payload.name or result["name"]).strip()[:120],
+                    result["adapter_type"],
+                    json.dumps(result["config"]),
+                    max(0.5, float(result["rate_limit_seconds"])),
+                    now,
+                    now,
+                ),
+            )
+        result["added"] = True
+        result["source_id"] = cur.lastrowid
+        return result
 
     @app.get("/api/jobs")
     def api_list_jobs(

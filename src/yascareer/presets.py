@@ -1,0 +1,173 @@
+"""Built-in regional and global source packs users can toggle from Sources & Queue."""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+from dataclasses import dataclass, field
+from typing import Any
+
+from yascareer.db import utc_now
+
+
+@dataclass(frozen=True)
+class SourcePreset:
+    key: str
+    name: str
+    pack: str
+    adapter_type: str
+    description: str
+    config: dict[str, Any] = field(default_factory=dict)
+    rate_limit_seconds: float = 2.0
+
+
+PACKS: dict[str, dict[str, str]] = {
+    "germany": {
+        "label": "Germany pack",
+        "description": "Bundesagentur für Arbeit (public Jobsuche) and Arbeitnow.",
+    },
+    "global_remote": {
+        "label": "Global remote pack",
+        "description": "Public remote job feeds: Remotive and We Work Remotely.",
+    },
+}
+
+PRESETS: tuple[SourcePreset, ...] = (
+    SourcePreset(
+        "de_bundesagentur_homeoffice",
+        "Bundesagentur: Homeoffice (last 7 days)",
+        "germany",
+        "bundesagentur",
+        "Official job exchange, jobs offering Homeoffice, published in the last 7 days.",
+        {"homeoffice": True, "published_since_days": 7},
+        rate_limit_seconds=3.0,
+    ),
+    SourcePreset(
+        "de_bundesagentur_it_homeoffice",
+        "Bundesagentur: Software, Homeoffice",
+        "germany",
+        "bundesagentur",
+        "Official job exchange, software roles with Homeoffice, last 14 days.",
+        {"was": "Software", "homeoffice": True, "published_since_days": 14},
+        rate_limit_seconds=3.0,
+    ),
+    SourcePreset(
+        "de_arbeitnow",
+        "Arbeitnow",
+        "germany",
+        "arbeitnow",
+        "Public job board API focused on Germany and visa-friendly roles.",
+        {"url": "https://www.arbeitnow.com/api/job-board-api"},
+    ),
+    SourcePreset(
+        "global_remotive",
+        "Remotive (all remote jobs)",
+        "global_remote",
+        "remotive",
+        "Public Remotive remote jobs API.",
+        {"url": "https://remotive.com/api/remote-jobs"},
+    ),
+    SourcePreset(
+        "global_wwr_programming",
+        "We Work Remotely: Programming",
+        "global_remote",
+        "feed",
+        "Public RSS feed; uses ETag / Last-Modified so unchanged feeds cost one tiny request.",
+        {
+            "url": "https://weworkremotely.com/categories/remote-programming-jobs.rss",
+            "remote_only": True,
+        },
+        rate_limit_seconds=5.0,
+    ),
+    SourcePreset(
+        "global_wwr_all",
+        "We Work Remotely: All categories",
+        "global_remote",
+        "feed",
+        "Public RSS feed of every We Work Remotely category.",
+        {"url": "https://weworkremotely.com/remote-jobs.rss", "remote_only": True},
+        rate_limit_seconds=5.0,
+    ),
+)
+
+
+def _core_config(config: dict[str, Any]) -> dict[str, Any]:
+    return {k: v for k, v in config.items() if k != "preset_key"}
+
+
+def find_source_for_preset(conn: sqlite3.Connection, preset: SourcePreset) -> sqlite3.Row | None:
+    """The configured source that represents ``preset`` (tagged, or an identical manual one)."""
+    for row in conn.execute("SELECT * FROM sources ORDER BY id ASC").fetchall():
+        try:
+            config = json.loads(row["config_json"] or "{}")
+        except ValueError:
+            continue
+        if config.get("preset_key") == preset.key:
+            return row
+        if row["adapter_type"] == preset.adapter_type and _core_config(config) == preset.config:
+            return row
+    return None
+
+
+def list_packs(conn: sqlite3.Connection) -> list[dict[str, Any]]:
+    packs: list[dict[str, Any]] = []
+    for key, meta in PACKS.items():
+        items = []
+        for preset in (p for p in PRESETS if p.pack == key):
+            row = find_source_for_preset(conn, preset)
+            items.append(
+                {
+                    "key": preset.key,
+                    "name": preset.name,
+                    "description": preset.description,
+                    "adapter_type": preset.adapter_type,
+                    "installed": row is not None,
+                    "enabled": bool(row["enabled"]) if row is not None else False,
+                    "source_id": row["id"] if row is not None else None,
+                }
+            )
+        packs.append({"key": key, **meta, "presets": items})
+    return packs
+
+
+def set_presets_enabled(
+    conn: sqlite3.Connection, *, enabled: bool, key: str | None = None, pack: str | None = None
+) -> list[int]:
+    """Enable/disable one preset or a whole pack; enabling installs missing sources."""
+    if (key is None) == (pack is None):
+        raise ValueError("Provide exactly one of 'key' or 'pack'")
+    chosen = [p for p in PRESETS if (p.key == key if key else p.pack == pack)]
+    if not chosen:
+        raise KeyError(key or pack)
+    touched: list[int] = []
+    now = utc_now()
+    with conn:
+        for preset in chosen:
+            row = find_source_for_preset(conn, preset)
+            if row is None:
+                if not enabled:
+                    continue
+                cur = conn.execute(
+                    """
+                    INSERT INTO sources (
+                        name, adapter_type, config_json, rate_limit_seconds,
+                        enabled, created_at, updated_at
+                    ) VALUES (?, ?, ?, ?, 1, ?, ?)
+                    """,
+                    (
+                        preset.name,
+                        preset.adapter_type,
+                        json.dumps({**preset.config, "preset_key": preset.key}),
+                        preset.rate_limit_seconds,
+                        now,
+                        now,
+                    ),
+                )
+                touched.append(int(cur.lastrowid))
+            else:
+                conn.execute(
+                    "UPDATE sources SET enabled = ?, updated_at = ? WHERE id = ?",
+                    (1 if enabled else 0, now, row["id"]),
+                )
+                touched.append(int(row["id"]))
+    return touched

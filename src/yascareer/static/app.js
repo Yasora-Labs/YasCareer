@@ -482,6 +482,63 @@ async function loadProfile() {
   document.getElementById("profSalary").value = p.salary_min ?? "";
 }
 
+async function loadPresetPacks() {
+  const { packs } = await api("/api/sources/presets");
+  const container = document.getElementById("presetPacksList");
+  container.replaceChildren();
+  const toggle = async (body) => {
+    try {
+      await api("/api/sources/presets/toggle", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      setStatus("presetsStatus", body.enabled ? "Enabled." : "Disabled.");
+      await Promise.all([loadPresetPacks(), loadSources(), refreshStats()]);
+    } catch (err) {
+      setStatus("presetsStatus", `Could not update: ${err.message}`, true);
+    }
+  };
+  for (const pack of packs) {
+    const box = document.createElement("div");
+    box.className = "job-card glass-surface";
+    const head = document.createElement("div");
+    head.className = "job-header";
+    const title = document.createElement("div");
+    const h3 = document.createElement("h3");
+    h3.className = "job-title";
+    h3.textContent = pack.label;
+    const desc = document.createElement("div");
+    desc.className = "status-line";
+    desc.textContent = pack.description;
+    title.append(h3, desc);
+    const actions = document.createElement("div");
+    actions.className = "job-actions";
+    const allOn = pack.presets.every((p) => p.enabled);
+    const packBtn = document.createElement("button");
+    packBtn.type = "button";
+    packBtn.className = "btn-primary";
+    packBtn.textContent = allOn ? "Turn pack off" : "Turn pack on";
+    packBtn.addEventListener("click", () => toggle({ pack: pack.key, enabled: !allOn }));
+    actions.append(packBtn);
+    head.append(title, actions);
+    box.append(head);
+    for (const p of pack.presets) {
+      const line = document.createElement("label");
+      line.className = "field";
+      const cb = document.createElement("input");
+      cb.type = "checkbox";
+      cb.checked = p.enabled;
+      cb.addEventListener("change", () => toggle({ key: p.key, enabled: cb.checked }));
+      const text = document.createElement("span");
+      text.textContent = `${p.name}: ${p.description}`;
+      line.append(cb, text);
+      box.append(line);
+    }
+    container.append(box);
+  }
+}
+
 async function loadSources() {
   const sources = await api("/api/sources");
   state.sources = sources;
@@ -1080,6 +1137,36 @@ document.addEventListener("DOMContentLoaded", async () => {
     await Promise.all([loadProfile(), refreshStats()]);
   });
 
+  let detected = null;
+  const detectAddBtn = document.getElementById("detectAddBtn");
+  const runDetect = async (add) => {
+    const url = document.getElementById("detectUrl").value.trim();
+    setStatus("detectStatus", add ? "Adding..." : "Detecting...");
+    try {
+      const res = await api("/api/sources/detect", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ url, add }),
+      });
+      detected = res.detected && res.validation.ok ? res : null;
+      detectAddBtn.disabled = !detected || res.added;
+      const note = res.detected ? `${res.message} ${res.validation.message}` : res.message;
+      setStatus("detectStatus", note, !res.detected || !res.validation.ok);
+      if (res.added || res.source_id) {
+        await Promise.all([loadSources(), loadPresetPacks(), refreshStats()]);
+      }
+    } catch (err) {
+      detected = null;
+      detectAddBtn.disabled = true;
+      setStatus("detectStatus", `Detection failed: ${err.message}`, true);
+    }
+  };
+  document.getElementById("detectSourceForm").addEventListener("submit", (e) => {
+    e.preventDefault();
+    runDetect(false);
+  });
+  detectAddBtn.addEventListener("click", () => runDetect(true));
+
   document.getElementById("addSourceForm").addEventListener("submit", async (e) => {
     e.preventDefault();
     const adapter = document.getElementById("srcAdapter").value;
@@ -1087,6 +1174,11 @@ document.addEventListener("DOMContentLoaded", async () => {
     const config = {};
     if (adapter === "greenhouse") {
       config.board_token = rawVal;
+    } else if (adapter === "lever" || adapter === "personio") {
+      config.company = rawVal;
+    } else if (adapter === "bundesagentur") {
+      config.was = rawVal;
+      config.homeoffice = true;
     } else if (rawVal) {
       config.url = rawVal;
     }
@@ -1228,6 +1320,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   const results = await Promise.allSettled([
     refreshStats(),
     loadSources(),
+    loadPresetPacks(),
     loadQueue(),
     loadJobs(),
     loadApplications(),

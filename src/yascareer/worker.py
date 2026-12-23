@@ -7,10 +7,10 @@ import json
 import sqlite3
 from typing import Any
 
-from yascareer.adapters import fetch_source_jobs
 from yascareer.db import redact_sensitive, utc_now
-from yascareer.repository import get_profile, record_event, upsert_jobs
+from yascareer.repository import get_profile, record_event
 from yascareer.scoring import score_job
+from yascareer.source_sync import mark_source_failure, sync_source
 
 
 class QueueWorker:
@@ -164,28 +164,19 @@ class QueueWorker:
             src = self.conn.execute("SELECT * FROM sources WHERE id = ?", (source_id,)).fetchone()
             if src is None:
                 raise ValueError(f"Source {source_id} not found")
-            cfg = json.loads(src["config_json"] or "{}")
             limit = int(payload.get("limit", 25))
-            jobs = await fetch_source_jobs(
-                src["adapter_type"],
-                cfg,
-                rate_limit_seconds=float(src["rate_limit_seconds"]),
-                limit=limit,
-            )
+            try:
+                result = await sync_source(self.conn, src, limit=limit)
+            except Exception as exc:
+                mark_source_failure(self.conn, int(source_id), exc)
+                raise
             with self.conn:
                 self.conn.execute(
                     "UPDATE queue_jobs SET progress_total = ?, progress_current = ?, "
                     "updated_at = ? WHERE id = ?",
-                    (len(jobs), len(jobs), utc_now(), queue_id),
+                    (result["fetched"], result["fetched"], utc_now(), queue_id),
                 )
-            upsert_jobs(self.conn, source_id, jobs)
             self._score_all_active(weights=payload.get("weights"))
-            with self.conn:
-                self.conn.execute(
-                    "UPDATE sources SET last_run_at = ?, last_status = 'ok', "
-                    "last_error = NULL, updated_at = ? WHERE id = ?",
-                    (utc_now(), utc_now(), source_id),
-                )
             return
 
         if job_type == "score_jobs":

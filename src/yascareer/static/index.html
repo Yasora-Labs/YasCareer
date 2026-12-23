@@ -209,9 +209,32 @@
 
         <!-- Sources & Queue view -->
         <section id="view-sources" class="view-panel">
+          <div class="panel glass-surface" id="presetPacks">
+            <h2>Source packs</h2>
+            <p class="muted">Public feeds only, with polite per-site rate limits. Switch a pack or a single feed on or off; sync from the list below.</p>
+            <div id="presetPacksList" class="cards-stack"></div>
+            <div id="presetsStatus" class="status-line" aria-live="polite"></div>
+          </div>
+
+          <form id="detectSourceForm" class="panel glass-surface">
+            <h2>Track any company</h2>
+            <p class="muted">Paste a careers page. Personio, Greenhouse and Lever boards are detected automatically; other pages are read only if robots.txt allows it and they publish JobPosting data.</p>
+            <div class="row-fields">
+              <label class="field">
+                <span>Careers page URL</span>
+                <input id="detectUrl" type="url" placeholder="https://company.jobs.personio.de or https://company.com/careers" required />
+              </label>
+            </div>
+            <div class="job-actions">
+              <button id="detectBtn" class="btn-ghost" type="submit">Detect</button>
+              <button id="detectAddBtn" class="btn-primary" type="button" disabled>Track company</button>
+            </div>
+            <div id="detectStatus" class="status-line" aria-live="polite"></div>
+          </form>
+
           <form id="addSourceForm" class="panel glass-surface">
             <h2>Add authorized job source</h2>
-            <p class="muted">Supports public Arbeitnow, Remotive, Greenhouse boards, or manual local entries. Blocked domains are rejected.</p>
+            <p class="muted">Supports public Arbeitnow, Remotive, Greenhouse, Lever, Personio, Bundesagentur, RSS/Atom feeds, or manual local entries. Blocked domains are rejected.</p>
             <div class="row-fields">
               <label class="field">
                 <span>Source name</span>
@@ -223,6 +246,11 @@
                   <option value="remotive">Remotive</option>
                   <option value="arbeitnow">Arbeitnow</option>
                   <option value="greenhouse">Greenhouse board</option>
+                  <option value="lever">Lever company</option>
+                  <option value="personio">Personio company</option>
+                  <option value="bundesagentur">Bundesagentur (search term)</option>
+                  <option value="feed">RSS / Atom job feed</option>
+                  <option value="jsonld">Careers page (JobPosting data)</option>
                   <option value="manual">Manual local</option>
                 </select>
               </label>

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <title>Initech careers</title>
+  <entry>
+    <title>Data Engineer</title>
+    <link rel="self" href="https://initech.example/feed/1"/>
+    <link rel="alternate" href="https://initech.example/jobs/data-engineer"/>
+    <id>urn:initech:1</id>
+    <published>2026-12-18T10:00:00Z</published>
+    <summary type="html">&lt;p&gt;Hybrid role in Hamburg. English and German.&lt;/p&gt;</summary>
+    <category term="data"/>
+  </entry>
+</feed>

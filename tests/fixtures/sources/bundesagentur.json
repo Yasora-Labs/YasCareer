@@ -1,0 +1,26 @@
+{
+  "stellenangebote": [
+    {
+      "beruf": "Softwareentwickler/in",
+      "titel": "Python Backend Entwickler (m/w/d) - Homeoffice",
+      "refnr": "10001-ABC123-S",
+      "arbeitsort": {"plz": "10115", "ort": "Berlin", "region": "Berlin", "land": "Deutschland"},
+      "arbeitgeber": "Acme GmbH",
+      "aktuelleVeroeffentlichungsdatum": "2026-12-20",
+      "modifikationsTimestamp": "2026-12-21T08:00:00.000",
+      "eintrittsdatum": "2027-02-01"
+    },
+    {
+      "beruf": "IT-Systemadministrator/in",
+      "titel": "Systemadministrator (w/m/d)",
+      "refnr": "10002-XYZ789-S",
+      "arbeitsort": {"plz": "80331", "ort": "München", "region": "Bayern", "land": "Deutschland"},
+      "arbeitgeber": "Beispiel AG",
+      "aktuelleVeroeffentlichungsdatum": "2026-12-19"
+    },
+    {"beruf": "Ohne Referenz", "titel": "Broken entry without refnr"}
+  ],
+  "maxErgebnisse": 2,
+  "page": 1,
+  "size": 25
+}

@@ -1,0 +1,23 @@
+[
+  {
+    "id": "a1b2c3d4-0000-4000-8000-000000000001",
+    "text": "Senior Python Engineer",
+    "hostedUrl": "https://jobs.lever.co/acme/a1b2c3d4-0000-4000-8000-000000000001",
+    "applyUrl": "https://jobs.lever.co/acme/a1b2c3d4-0000-4000-8000-000000000001/apply",
+    "categories": {"location": "Berlin, Germany", "team": "Engineering", "commitment": "Full-time", "allLocations": ["Berlin, Germany"]},
+    "country": "DE",
+    "workplaceType": "remote",
+    "descriptionPlain": "Build backend services in Python. English required.",
+    "lists": [{"text": "Requirements", "content": "<li>Python</li><li>SQL</li>"}],
+    "createdAt": 1766134800000
+  },
+  {
+    "id": "a1b2c3d4-0000-4000-8000-000000000002",
+    "text": "Office Manager",
+    "hostedUrl": "https://jobs.lever.co/acme/a1b2c3d4-0000-4000-8000-000000000002",
+    "categories": {"location": "Hamburg"},
+    "workplaceType": "on-site",
+    "description": "<p>Run the office.</p>",
+    "createdAt": 1766000000000
+  }
+]

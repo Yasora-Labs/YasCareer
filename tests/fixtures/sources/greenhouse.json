@@ -1,0 +1,23 @@
+{
+  "jobs": [
+    {
+      "id": 4001,
+      "title": "Senior Python Engineer",
+      "company_name": "Acme",
+      "absolute_url": "https://boards.greenhouse.io/acme/jobs/4001?gh_src=abc",
+      "location": {"name": "Berlin, Germany"},
+      "content": "&lt;p&gt;Remote role. English.&lt;/p&gt;",
+      "first_published": "2026-12-01T09:00:00-05:00",
+      "updated_at": "2026-12-19T10:00:00-05:00"
+    },
+    {
+      "id": 4002,
+      "title": "Account Executive",
+      "company_name": "Acme",
+      "absolute_url": "https://boards.greenhouse.io/acme/jobs/4002",
+      "location": {"name": "London"},
+      "content": "&lt;p&gt;Sales.&lt;/p&gt;",
+      "updated_at": "2026-12-19T10:00:00-05:00"
+    }
+  ]
+}

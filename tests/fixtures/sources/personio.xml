@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<workzag-jobs>
+  <position>
+    <id>555001</id>
+    <subcompany>Acme GmbH</subcompany>
+    <office>Berlin</office>
+    <department>Engineering</department>
+    <recruitingCategory>Tech</recruitingCategory>
+    <name>Senior Python Engineer (m/w/d)</name>
+    <jobDescriptions>
+      <jobDescription>
+        <name>Your tasks</name>
+        <value><![CDATA[<p>Design backend services. 100% remote possible.</p>]]></value>
+      </jobDescription>
+      <jobDescription>
+        <name>Your profile</name>
+        <value><![CDATA[<ul><li>Python</li><li>English</li></ul>]]></value>
+      </jobDescription>
+    </jobDescriptions>
+    <employmentType>permanent</employmentType>
+    <seniority>experienced</seniority>
+    <schedule>full-time</schedule>
+    <keywords>python, fastapi</keywords>
+    <createdAt>2026-12-15T08:00:00+00:00</createdAt>
+  </position>
+  <position>
+    <id>555002</id>
+    <office>Munich</office>
+    <name>Werkstudent Marketing</name>
+    <jobDescriptions>
+      <jobDescription><name>Aufgaben</name><value><![CDATA[<p>Marketing support.</p>]]></value></jobDescription>
+    </jobDescriptions>
+    <seniority>student</seniority>
+    <createdAt>2026-12-10T08:00:00+00:00</createdAt>
+  </position>
+</workzag-jobs>

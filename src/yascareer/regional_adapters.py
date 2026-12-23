@@ -1,0 +1,650 @@
+"""Regional and company-ATS adapters: Bundesagentur, RSS/Atom feeds, Personio, Lever, JSON-LD.
+
+All adapters read public, documented endpoints or pages that robots.txt allows. Parsers are
+pure functions over already-fetched payloads so they are testable with offline fixtures.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import xml.etree.ElementTree as ET
+from collections.abc import Awaitable, Callable
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
+from html import unescape
+from typing import Any
+from urllib.parse import quote, urlencode, urlparse
+
+import httpx
+
+from yascareer.adapters import (
+    _USER_AGENT,
+    BUNDESAGENTUR_ENDPOINT,
+    BlockedSourceError,
+    DomainRateLimiter,
+    FeedFormatError,
+    NormalizedJob,
+    _infer_country,
+    _infer_languages,
+    _infer_travel,
+    _infer_work_model,
+    _public_source_url,
+    _strip_html,
+    canonicalize_url,
+    compute_dedupe_key,
+)
+from yascareer.db import utc_now
+from yascareer.netguard import robots_allowed
+
+_SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9_-]*$", re.IGNORECASE)
+_MAX_BA_PAGE_SIZE = 100
+
+
+# ----------------------------------------------------------------------------- helpers
+
+
+def company_from_slug(slug: str) -> str:
+    """Readable company name from an ATS slug ("acme-labs" -> "Acme Labs")."""
+    return " ".join(part.capitalize() for part in re.split(r"[-_]+", slug) if part) or slug
+
+
+def _config_company(config: dict[str, Any], fallback: str) -> str:
+    return str(config.get("company_name") or "").strip() or fallback
+
+
+def _iso_from_ms(value: Any) -> str | None:
+    try:
+        return (
+            datetime.fromtimestamp(int(value) / 1000, tz=timezone.utc)
+            .replace(microsecond=0)
+            .isoformat()
+        )
+    except (TypeError, ValueError, OverflowError, OSError):
+        return None
+
+
+def _iso_from_http_date(value: str | None) -> str | None:
+    if not value:
+        return None
+    try:
+        parsed = parsedate_to_datetime(value.strip())
+    except (TypeError, ValueError):
+        return value.strip() or None  # Atom already uses ISO-8601
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc).replace(microsecond=0).isoformat()
+
+
+def _slug(config: dict[str, Any], key: str, what: str) -> str:
+    value = str(config.get(key) or "").strip()
+    if not value or not _SLUG_RE.match(value):
+        raise ValueError(f"{what} adapter requires a valid {key}")
+    return value
+
+
+def _build_job(
+    *,
+    external_id: str,
+    url: str,
+    title: str,
+    company: str,
+    location: str,
+    description: str,
+    work_model: str,
+    posted_at: str | None,
+    country: str | None = None,
+    languages: list[str] | None = None,
+    requirements: list[str] | None = None,
+    seniority: str = "unknown",
+    salary: tuple[int | None, int | None, str | None] = (None, None, None),
+) -> NormalizedJob:
+    return NormalizedJob(
+        external_id=external_id,
+        canonical_url=canonicalize_url(url),
+        dedupe_key=compute_dedupe_key(company, title, location),
+        title=title,
+        company=company,
+        location=location,
+        country=country if country is not None else _infer_country(location),
+        work_model=work_model,
+        travel_required=_infer_travel(description),
+        languages=languages or _infer_languages(f"{title} {description}"),
+        seniority=seniority,
+        salary_min=salary[0],
+        salary_max=salary[1],
+        salary_currency=salary[2],
+        description=description[:8000],
+        requirements=requirements or [],
+        posted_at=posted_at or utc_now(),
+    )
+
+
+# ----------------------------------------------------------------------------- URLs
+
+
+def _int_in(config: dict[str, Any], key: str, low: int, high: int) -> int | None:
+    raw = config.get(key)
+    if raw in (None, ""):
+        return None
+    try:
+        value = int(raw)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"{key} must be a whole number") from exc
+    if not low <= value <= high:
+        raise ValueError(f"{key} must be between {low} and {high}")
+    return value
+
+
+def resolve_url(adapter_type: str, config: dict[str, Any], *, limit: int | None = None) -> str:
+    """Validated target URL for a regional/ATS adapter."""
+    if adapter_type == "bundesagentur":
+        params: dict[str, Any] = {"angebotsart": 1, "page": 1}
+        for key, param in (("was", "was"), ("wo", "wo")):
+            value = str(config.get(key) or "").strip()
+            if len(value) > 100:
+                raise ValueError(f"{key} is too long")
+            if value:
+                params[param] = value
+        radius = _int_in(config, "umkreis", 0, 200)
+        if radius is not None and "wo" in params:
+            params["umkreis"] = radius
+        if config.get("homeoffice"):
+            params["arbeitszeit"] = "ho"
+        recency = _int_in(config, "published_since_days", 0, 100)
+        if recency is not None:
+            params["veroeffentlichtseit"] = recency
+        size = limit if limit is not None else _int_in(config, "size", 1, 100) or 25
+        params["size"] = max(1, min(int(size), _MAX_BA_PAGE_SIZE))
+        return f"{BUNDESAGENTUR_ENDPOINT}?{urlencode(params)}"
+    if adapter_type == "feed":
+        raw = str(config.get("url") or "").strip()
+        if not raw:
+            raise ValueError("Feed adapter requires a feed url")
+        return _public_source_url(raw)
+    if adapter_type == "personio":
+        slug = _slug(config, "company", "Personio").lower()
+        domain = str(config.get("domain") or "de").lower()
+        if domain not in ("de", "com"):
+            raise ValueError("Personio domain must be 'de' or 'com'")
+        # No language parameter: the company's default language is kept; redirects between
+        # .de/.com are followed by the guarded fetcher.
+        return f"https://{slug}.jobs.personio.{domain}/xml"
+    if adapter_type == "lever":
+        slug = _slug(config, "company", "Lever")
+        host = (
+            "api.eu.lever.co" if str(config.get("region") or "").lower() == "eu" else "api.lever.co"
+        )
+        return f"https://{host}/v0/postings/{quote(slug)}?mode=json"
+    if adapter_type == "jsonld":
+        raw = str(config.get("url") or "").strip()
+        if not raw:
+            raise ValueError("JSON-LD adapter requires a careers page url")
+        return _public_source_url(raw)
+    raise BlockedSourceError(f"Unsupported or unauthorized adapter: {adapter_type}")
+
+
+# ----------------------------------------------------------------------------- Bundesagentur
+
+
+def parse_bundesagentur_payload(
+    payload: Any, config: dict[str, Any], limit: int = 50
+) -> list[NormalizedJob]:
+    """Normalize a Jobsuche v4 search response (``stellenangebote``)."""
+    if not isinstance(payload, dict):
+        raise FeedFormatError("Bundesagentur response has an unexpected shape")
+    homeoffice = bool(config.get("homeoffice"))
+    results: list[NormalizedJob] = []
+    for item in (payload.get("stellenangebote") or [])[:limit]:
+        refnr = str(item.get("refnr") or "").strip()
+        if not refnr:
+            continue
+        title = str(item.get("titel") or item.get("beruf") or "Untitled").strip()
+        employer = str(item.get("arbeitgeber") or "Unknown").strip()
+        place = item.get("arbeitsort") or {}
+        city = str(place.get("ort") or "").strip() if isinstance(place, dict) else ""
+        region = str(place.get("region") or "").strip() if isinstance(place, dict) else ""
+        location = ", ".join(part for part in (city, region) if part)
+        profession = str(item.get("beruf") or "").strip()
+        description = f"{title}. {profession}".strip(" .") if profession != title else title
+        work_model = _infer_work_model(None, location, title)
+        if work_model == "unknown" and homeoffice:
+            work_model = "hybrid"  # the Homeoffice filter means "home office possible"
+        results.append(
+            _build_job(
+                external_id=refnr,
+                url=f"https://www.arbeitsagentur.de/jobsuche/jobdetail/{quote(refnr)}",
+                title=title,
+                company=employer,
+                location=location,
+                description=description,
+                work_model=work_model,
+                posted_at=str(
+                    item.get("aktuelleVeroeffentlichungsdatum") or item.get("eintrittsdatum") or ""
+                )
+                or None,
+                country="DE",
+                languages=["de"],
+                requirements=[profession.lower()] if profession else [],
+            )
+        )
+    return results
+
+
+# ----------------------------------------------------------------------------- Lever
+
+
+def parse_lever_payload(
+    payload: Any, config: dict[str, Any], limit: int = 50
+) -> list[NormalizedJob]:
+    """Normalize the public Lever postings API (a JSON list)."""
+    if isinstance(payload, dict):
+        raise FeedFormatError(f"Lever: {payload.get('error') or 'unexpected response'}")
+    if not isinstance(payload, list):
+        raise FeedFormatError("Lever response has an unexpected shape")
+    slug = str(config.get("company") or "").strip()
+    company = _config_company(config, company_from_slug(slug))
+    workplace_map = {"remote": "remote", "hybrid": "hybrid", "on-site": "onsite"}
+    results: list[NormalizedJob] = []
+    for item in payload[:limit]:
+        raw_url = item.get("hostedUrl") or ""
+        if not raw_url:
+            continue
+        cats = item.get("categories") or {}
+        location = str(cats.get("location") or "").strip()
+        if not location and cats.get("allLocations"):
+            location = ", ".join(str(x) for x in cats["allLocations"])
+        parts = [
+            str(item.get("descriptionPlain") or _strip_html(str(item.get("description") or "")))
+        ]
+        for block in item.get("lists") or []:
+            parts.append(f"{block.get('text', '')}: {_strip_html(str(block.get('content') or ''))}")
+        description = "\n".join(p for p in parts if p.strip())
+        work_model = workplace_map.get(
+            str(item.get("workplaceType") or "").lower(),
+            _infer_work_model(None, location, description),
+        )
+        salary = item.get("salaryRange") or {}
+        results.append(
+            _build_job(
+                external_id=str(item.get("id") or raw_url),
+                url=raw_url,
+                title=str(item.get("text") or "Untitled").strip(),
+                company=company,
+                location=location,
+                description=description,
+                work_model=work_model,
+                posted_at=_iso_from_ms(item.get("createdAt")),
+                country=str(item.get("country") or "").upper() or None,
+                requirements=[str(cats["team"]).lower()] if cats.get("team") else [],
+                salary=(
+                    salary.get("min") if isinstance(salary.get("min"), int) else None,
+                    salary.get("max") if isinstance(salary.get("max"), int) else None,
+                    salary.get("currency"),
+                ),
+            )
+        )
+    return results
+
+
+# ----------------------------------------------------------------------------- XML (feeds)
+
+
+def _safe_xml_root(content: bytes | str) -> ET.Element:
+    """Parse XML while refusing DTDs/entities (billion-laughs and external entity safety)."""
+    raw = content.encode("utf-8") if isinstance(content, str) else content
+    head = raw[:4096].lower()
+    if b"<!doctype" in head or b"<!entity" in raw.lower():
+        raise FeedFormatError("XML with a DOCTYPE or entity declaration is refused")
+    try:
+        return ET.fromstring(raw)
+    except ET.ParseError as exc:
+        raise FeedFormatError(f"Response is not valid XML: {exc}") from exc
+
+
+def _local(tag: Any) -> str:
+    return tag.rsplit("}", 1)[-1].lower() if isinstance(tag, str) else ""
+
+
+def _child_text(node: ET.Element, *names: str) -> str:
+    wanted = {n.lower() for n in names}
+    for child in node:
+        if _local(child.tag) in wanted and (child.text or "").strip():
+            return (child.text or "").strip()
+    return ""
+
+
+# ----------------------------------------------------------------------------- Personio
+
+
+def parse_personio_xml(
+    content: bytes | str, config: dict[str, Any], limit: int = 50
+) -> list[NormalizedJob]:
+    """Normalize the public Personio XML feed (<workzag-jobs><position>...)."""
+    root = _safe_xml_root(content)
+    if _local(root.tag) != "workzag-jobs":
+        raise FeedFormatError("Personio response is not a workzag-jobs XML feed")
+    slug = str(config.get("company") or "").strip().lower()
+    domain = str(config.get("domain") or "de").lower()
+    company = _config_company(config, company_from_slug(slug))
+    results: list[NormalizedJob] = []
+    for pos in root:
+        if _local(pos.tag) != "position":
+            continue
+        if len(results) >= limit:
+            break
+        job_id = _child_text(pos, "id")
+        title = _child_text(pos, "name")
+        if not job_id or not title:
+            continue
+        sections: list[str] = []
+        for desc in pos.iter():
+            if _local(desc.tag) == "jobdescription":
+                name = _child_text(desc, "name")
+                value = _strip_html(unescape(_child_text(desc, "value")))
+                if value:
+                    sections.append(f"{name}: {value}" if name else value)
+        description = "\n".join(sections)
+        location = _child_text(pos, "office")
+        seniority = (
+            "junior" if _child_text(pos, "seniority") in ("entry-level", "student") else "unknown"
+        )
+        keywords = [k.strip().lower() for k in _child_text(pos, "keywords").split(",") if k.strip()]
+        results.append(
+            _build_job(
+                external_id=job_id,
+                url=f"https://{slug}.jobs.personio.{domain}/job/{quote(job_id)}",
+                title=title,
+                company=company,
+                location=location,
+                description=description,
+                work_model=_infer_work_model(None, location, f"{title} {description}"),
+                posted_at=_child_text(pos, "createdat") or None,
+                seniority=seniority,
+                requirements=keywords,
+            )
+        )
+    return results
+
+
+# ----------------------------------------------------------------------------- RSS / Atom
+
+
+def _atom_link(entry: ET.Element) -> str:
+    fallback = ""
+    for child in entry:
+        if _local(child.tag) != "link":
+            continue
+        href = child.attrib.get("href", "").strip()
+        if child.attrib.get("rel", "alternate") == "alternate" and href:
+            return href
+        fallback = fallback or href
+    return fallback
+
+
+def parse_feed(
+    content: bytes | str, config: dict[str, Any], *, feed_url: str, limit: int = 50
+) -> list[NormalizedJob]:
+    """Normalize a generic RSS 2.0 or Atom job feed.
+
+    Understands the We Work Remotely convention ("Company: Job title" titles and a <region>
+    element). ``config`` may set ``company_name`` (single-employer feeds), ``remote_only``
+    and ``title_format: "company_colon_title"``.
+    """
+    root = _safe_xml_root(content)
+    kind = _local(root.tag)
+    if kind == "rss":
+        entries = [e for e in root.iter() if _local(e.tag) == "item"]
+    elif kind == "feed":
+        entries = [e for e in root if _local(e.tag) == "entry"]
+    else:
+        raise FeedFormatError("Response is not an RSS or Atom feed")
+
+    host = urlparse(feed_url).netloc.lower()
+    colon_format = config.get("title_format") == "company_colon_title" or host.endswith(
+        "weworkremotely.com"
+    )
+    remote_only = bool(config.get("remote_only"))
+    fixed_company = str(config.get("company_name") or "").strip()
+    results: list[NormalizedJob] = []
+    for entry in entries:
+        if len(results) >= limit:
+            break
+        link = _atom_link(entry) if kind == "feed" else _child_text(entry, "link")
+        raw_title = unescape(_child_text(entry, "title"))
+        if not link or not raw_title:
+            continue
+        company = fixed_company or _child_text(
+            entry, "company", "company_name", "creator", "author"
+        )
+        title = raw_title
+        if colon_format and not fixed_company and ": " in raw_title:
+            company, title = (part.strip() for part in raw_title.split(": ", 1))
+        company = company or "Unknown"
+        location = _child_text(entry, "region", "location", "job_location") or (
+            "Remote" if remote_only else ""
+        )
+        description = _strip_html(
+            unescape(_child_text(entry, "encoded", "description", "content", "summary"))
+        )
+        tags = [
+            (c.text or "").strip().lower()
+            for c in entry
+            if _local(c.tag) in ("category", "type", "skills") and (c.text or "").strip()
+        ]
+        results.append(
+            _build_job(
+                external_id=_child_text(entry, "guid", "id") or link,
+                url=link,
+                title=title,
+                company=company,
+                location=location,
+                description=description,
+                work_model=_infer_work_model(True if remote_only else None, location, description),
+                posted_at=_iso_from_http_date(
+                    _child_text(entry, "pubdate", "published", "updated")
+                ),
+                country=_infer_country(location) or ("GLOBAL" if remote_only else ""),
+                requirements=tags,
+            )
+        )
+    return results
+
+
+# ----------------------------------------------------------------------------- JSON-LD
+
+_LD_SCRIPT = re.compile(
+    r"<script[^>]+type\s*=\s*[\"']application/ld\+json[\"'][^>]*>(.*?)</script>",
+    re.IGNORECASE | re.DOTALL,
+)
+
+
+def _walk_ld(node: Any):
+    if isinstance(node, list):
+        for item in node:
+            yield from _walk_ld(item)
+    elif isinstance(node, dict):
+        yield node
+        for key in ("@graph", "itemListElement", "item", "mainEntity"):
+            if key in node:
+                yield from _walk_ld(node[key])
+
+
+def extract_jobposting_jsonld(html: str) -> list[dict[str, Any]]:
+    """All schema.org JobPosting objects found in application/ld+json blocks."""
+    found: list[dict[str, Any]] = []
+    for block in _LD_SCRIPT.findall(html):
+        try:
+            data = json.loads(unescape(block.strip()))
+        except ValueError:
+            continue
+        for node in _walk_ld(data):
+            node_type = node.get("@type")
+            types = node_type if isinstance(node_type, list) else [node_type]
+            if "JobPosting" in types:
+                found.append(node)
+    return found
+
+
+def _ld_text(value: Any) -> str:
+    if isinstance(value, dict):
+        value = value.get("name") or value.get("@value") or ""
+    return str(value or "").strip()
+
+
+def _ld_location(node: dict[str, Any]) -> str:
+    raw = node.get("jobLocation")
+    places = raw if isinstance(raw, list) else [raw]
+    names: list[str] = []
+    for place in places:
+        if not isinstance(place, dict):
+            continue
+        addr = place.get("address") or {}
+        if isinstance(addr, dict):
+            bits = [
+                _ld_text(addr.get("addressLocality")),
+                _ld_text(addr.get("addressRegion")),
+                _ld_text(addr.get("addressCountry")),
+            ]
+            name = ", ".join(b for b in bits if b)
+        else:
+            name = str(addr)
+        if name:
+            names.append(name)
+    return " / ".join(names)
+
+
+def _ld_expired(node: dict[str, Any]) -> bool:
+    raw = str(node.get("validThrough") or "").strip()
+    if not raw:
+        return False
+    try:
+        until = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+    except ValueError:
+        return False
+    if until.tzinfo is None:
+        until = until.replace(tzinfo=timezone.utc)
+    return until < datetime.now(timezone.utc)
+
+
+def parse_jsonld_jobs(
+    html: str, page_url: str, config: dict[str, Any] | None = None, limit: int = 50
+) -> list[NormalizedJob]:
+    """Normalize JobPosting JSON-LD from a company careers page. Expired postings are skipped."""
+    config = config or {}
+    results: list[NormalizedJob] = []
+    seen: set[str] = set()
+    for node in extract_jobposting_jsonld(html):
+        if len(results) >= limit:
+            break
+        if _ld_expired(node):
+            continue
+        title = _ld_text(node.get("title"))
+        if not title:
+            continue
+        url = _ld_text(node.get("url")) or _ld_text(node.get("sameAs")) or page_url
+        try:
+            canonical = canonicalize_url(url if url.startswith("http") else page_url)
+        except ValueError:
+            continue
+        if canonical in seen:
+            continue
+        seen.add(canonical)
+        company = _config_company(
+            config, _ld_text(node.get("hiringOrganization")) or urlparse(page_url).netloc
+        )
+        location = _ld_location(node)
+        description = _strip_html(unescape(str(node.get("description") or "")))
+        telecommute = str(node.get("jobLocationType") or "").upper() == "TELECOMMUTE"
+        salary_node = (
+            (node.get("baseSalary") or {}).get("value")
+            if isinstance(node.get("baseSalary"), dict)
+            else None
+        )
+        sal_min = sal_max = None
+        currency = None
+        if isinstance(salary_node, dict):
+            currency = (node.get("baseSalary") or {}).get("currency")
+            for key, name in (("minValue", "min"), ("maxValue", "max")):
+                try:
+                    num = int(float(salary_node.get(key)))
+                except (TypeError, ValueError):
+                    continue
+                if name == "min":
+                    sal_min = num
+                else:
+                    sal_max = num
+        identifier = node.get("identifier")
+        ext_id = _ld_text(identifier.get("value") if isinstance(identifier, dict) else identifier)
+        results.append(
+            _build_job(
+                external_id=ext_id or canonical,
+                url=canonical,
+                title=title,
+                company=company,
+                location=location or ("Remote" if telecommute else ""),
+                description=description,
+                work_model=_infer_work_model(True if telecommute else None, location, description),
+                posted_at=_ld_text(node.get("datePosted")) or None,
+                salary=(sal_min, sal_max, currency),
+            )
+        )
+    return results
+
+
+async def fetch_jsonld_page(
+    url: str,
+    *,
+    client: httpx.AsyncClient | None = None,
+    page_adapter: Any | None = None,
+    browser_engine: str = "auto",
+    rate_limit_seconds: float = 2.0,
+    limiter: DomainRateLimiter | None = None,
+    sleep: Callable[[float], Awaitable[Any]] | None = None,
+) -> str:
+    """Fetch a careers page through the BrowserAdapter after a robots.txt check."""
+    from yascareer import adapters
+    from yascareer.browser_adapter import BrowserAdapterError, resolve_browser_adapter
+
+    host = urlparse(url).netloc.lower()
+    owns_client = client is None
+    robots_client = client or httpx.AsyncClient(timeout=8.0, headers={"User-Agent": _USER_AGENT})
+    try:
+        if not await robots_allowed(robots_client, url, check_dns=owns_client):
+            raise BlockedSourceError(f"robots.txt on {host} does not allow fetching this page.")
+    finally:
+        if owns_client:
+            await robots_client.aclose()
+
+    active_limiter = limiter or (adapters.DEFAULT_LIMITER if owns_client else None)
+    if active_limiter is not None:
+        await active_limiter.wait(host, rate_limit_seconds)
+    adapter = page_adapter or resolve_browser_adapter(browser_engine)
+    try:
+        result = await adapter.fetch_page(url, timeout_s=15.0)
+    except BrowserAdapterError as exc:
+        raise RuntimeError(str(exc)) from exc
+    return result.content
+
+
+async def fetch_jsonld_jobs(
+    config: dict[str, Any],
+    *,
+    limit: int = 50,
+    rate_limit_seconds: float = 2.0,
+    client: httpx.AsyncClient | None = None,
+    page_adapter: Any | None = None,
+    limiter: DomainRateLimiter | None = None,
+    sleep: Callable[[float], Awaitable[Any]] | None = None,
+) -> list[NormalizedJob]:
+    url = resolve_url("jsonld", config)
+    html = await fetch_jsonld_page(
+        url,
+        client=client,
+        page_adapter=page_adapter,
+        browser_engine=str(config.get("browser_engine") or "auto"),
+        rate_limit_seconds=rate_limit_seconds,
+        limiter=limiter,
+        sleep=sleep,
+    )
+    return parse_jsonld_jobs(html, url, config, limit=limit)

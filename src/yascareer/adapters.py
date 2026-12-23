@@ -5,16 +5,41 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import re
+import time
+import unicodedata
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
+from email.utils import parsedate_to_datetime
+from html import unescape
 from typing import Any
 from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
 
 import httpx
 
 from yascareer.db import redact_sensitive, utc_now
-from yascareer.netguard import UnsafeTargetError, check_url_literal, guarded_get
+from yascareer.netguard import UnsafeTargetError, check_url_literal, guarded_get, robots_allowed
 
-ALLOWED_ADAPTER_TYPES = frozenset({"arbeitnow", "remotive", "greenhouse", "manual"})
+ALLOWED_ADAPTER_TYPES = frozenset(
+    {
+        "arbeitnow",
+        "remotive",
+        "greenhouse",
+        "manual",
+        "bundesagentur",
+        "feed",
+        "personio",
+        "lever",
+        "jsonld",
+    }
+)
+# Company-owned ATS feeds: the canonical copy of a job when an aggregator lists it too.
+DIRECT_ATS_ADAPTERS = frozenset({"greenhouse", "lever", "personio", "jsonld"})
+# These return a company's complete open-role list, so a role missing from a fresh,
+# non-truncated, non-empty fetch has been withdrawn.
+COMPLETE_LISTING_ADAPTERS = DIRECT_ATS_ADAPTERS
+_USER_AGENT = "YasCareer/0.1 (local-first job assistant; +https://github.com/Yasora-Labs/YasCareer)"
+BUNDESAGENTUR_ENDPOINT = "https://rest.arbeitsagentur.de/jobboerse/jobsuche-service/pc/v4/jobs"
+BUNDESAGENTUR_API_KEY = "jobboerse-jobsuche"  # public, documented key (bundesAPI); not a secret
 BLOCKED_DOMAINS = frozenset(
     {
         "linkedin.com",
@@ -73,13 +98,75 @@ def canonicalize_url(raw_url: str) -> str:
     return urlunparse((parsed.scheme.lower(), host, clean_path, "", urlencode(kept_params), ""))
 
 
+_LEGAL_SUFFIXES = frozenset(
+    {
+        "gmbh", "mbh", "ag", "se", "kg", "ug", "ohg", "gbr", "ltd", "limited", "inc",
+        "incorporated", "llc", "llp", "corp", "corporation", "co", "bv", "nv", "sa",
+        "sas", "srl", "plc", "ab", "oy", "as",
+    }
+)  # fmt: skip
+_GENDER_MARKER = re.compile(
+    r"[\(\[]\s*(?:m|w|f|d|x|gn|all genders|mwd|mfd)(?:\s*[/|,*:-]\s*(?:m|w|f|d|x|gn|\*))*\s*[\)\]]"
+    r"|\b(?:m\s*/\s*[wfd](?:\s*/\s*[dxm])?)\b",
+    re.IGNORECASE,
+)
+_CITY_ALIASES = {
+    "munich": "muenchen",
+    "cologne": "koeln",
+    "nuremberg": "nuernberg",
+    "vienna": "wien",
+    "zurich": "zuerich",
+    "frankfurt am main": "frankfurt",
+}
+
+
+def _fold(text: str) -> str:
+    """Lowercase, transliterate German umlauts, strip remaining accents."""
+    lowered = text.lower()
+    for src, dst in (("ä", "ae"), ("ö", "oe"), ("ü", "ue"), ("ß", "ss")):
+        lowered = lowered.replace(src, dst)
+    decomposed = unicodedata.normalize("NFKD", lowered)
+    return decomposed.encode("ascii", "ignore").decode("ascii")
+
+
+def _tokens(text: str) -> list[str]:
+    return re.sub(r"[^a-z0-9]+", " ", text).split()
+
+
+def normalize_company(company: str) -> str:
+    tokens = _tokens(_fold(company))
+    while len(tokens) > 1 and tokens[-1] in _LEGAL_SUFFIXES:
+        tokens.pop()
+    return " ".join(tokens)
+
+
+def normalize_title(title: str) -> str:
+    return " ".join(_tokens(_GENDER_MARKER.sub(" ", _fold(title))))
+
+
+def normalize_location(location: str) -> str:
+    """Reduce a location to its first place name ("Berlin, Germany" -> "berlin")."""
+    folded = re.sub(r"\([^)]*\)", " ", _fold(location))
+    first = re.split(r"[,/;|]| - ", folded, maxsplit=1)[0]
+    place = " ".join(_tokens(first))
+    return _CITY_ALIASES.get(place, place)
+
+
 def compute_dedupe_key(company: str, title: str, location: str) -> str:
-    """Compute stable normalized hash for cross-source deduplication."""
+    """Compute stable normalized hash of (company, title, location) for cross-source dedupe.
+
+    Legal suffixes (GmbH, Inc), gender markers ((m/w/d)), accents and country suffixes are
+    ignored so the same role listed by an aggregator and by the company ATS collides.
+    """
     norm = "|".join(
-        re.sub(r"\s+", " ", re.sub(r"[^a-z0-9 ]", " ", part.lower())).strip()
-        for part in (company, title, location)
+        (normalize_company(company), normalize_title(title), normalize_location(location))
     )
     return hashlib.sha256(norm.encode("utf-8")).hexdigest()[:24]
+
+
+def adapter_priority(adapter_type: str | None) -> int:
+    """Canonical-record priority: direct company ATS (2) beats aggregators/manual (1)."""
+    return 2 if adapter_type in DIRECT_ATS_ADAPTERS else 1
 
 
 def _strip_html(raw: str) -> str:
@@ -149,6 +236,150 @@ def _infer_country(location: str) -> str:
     return ""
 
 
+class RateLimitedError(RuntimeError):
+    """A host kept answering HTTP 429; surfaced cleanly instead of hammering it."""
+
+    def __init__(self, host: str, retry_after: float | None = None) -> None:
+        self.host = host
+        self.retry_after = retry_after
+        wait = f" Try again in about {int(retry_after) + 1}s." if retry_after else ""
+        super().__init__(f"{host} is rate limiting requests (HTTP 429).{wait}")
+
+
+class FeedFormatError(ValueError):
+    """The response was reachable but is not the feed format this adapter expects."""
+
+
+class DomainRateLimiter:
+    """Polite per-domain spacing: at most one request per ``min_interval`` seconds per host."""
+
+    def __init__(
+        self,
+        *,
+        clock: Callable[[], float] = time.monotonic,
+        sleep: Callable[[float], Awaitable[Any]] | None = None,
+    ) -> None:
+        self._clock = clock
+        self._sleep = sleep
+        self._next_slot: dict[str, float] = {}
+
+    async def wait(self, host: str, min_interval: float) -> None:
+        now = self._clock()
+        slot = max(now, self._next_slot.get(host, 0.0))
+        self._next_slot[host] = slot + max(0.0, min_interval)
+        delay = slot - now
+        if delay > 0:
+            await (self._sleep or asyncio.sleep)(delay)
+
+
+DEFAULT_LIMITER = DomainRateLimiter()
+
+
+def _retry_after_seconds(resp: httpx.Response) -> float | None:
+    raw = resp.headers.get("retry-after")
+    if not raw:
+        return None
+    try:
+        return max(0.0, float(raw))
+    except ValueError:
+        pass
+    try:
+        when = parsedate_to_datetime(raw)
+    except (TypeError, ValueError):
+        return None
+    return max(0.0, when.timestamp() - time.time())
+
+
+def request_headers(adapter_type: str) -> dict[str, str]:
+    """Static request headers an adapter needs (public API key, Accept)."""
+    if adapter_type == "bundesagentur":
+        return {"X-API-Key": BUNDESAGENTUR_API_KEY, "Accept": "application/json"}
+    if adapter_type in ("feed", "personio"):
+        return {"Accept": "application/rss+xml, application/atom+xml, application/xml, */*;q=0.5"}
+    if adapter_type in ("arbeitnow", "remotive", "greenhouse", "lever"):
+        return {"Accept": "application/json"}
+    return {}
+
+
+async def fetch_with_retry(
+    url: str,
+    *,
+    headers: dict[str, str] | None = None,
+    conditional: dict[str, Any] | None = None,
+    rate_limit_seconds: float = 2.0,
+    max_attempts: int = 3,
+    max_backoff: float = 10.0,
+    client: httpx.AsyncClient | None = None,
+    limiter: DomainRateLimiter | None = None,
+    sleep: Callable[[float], Awaitable[Any]] | None = None,
+) -> httpx.Response:
+    """GET an authorized public endpoint politely.
+
+    - per-domain spacing (real network only, unless a limiter is passed explicitly)
+    - conditional requests via ``conditional`` = {"etag": ..., "last_modified": ...}; a
+      304 response is returned as-is for the caller to interpret
+    - HTTP 429 honours Retry-After (capped by ``max_backoff``) and then raises
+      RateLimitedError rather than retrying forever; 403 and other 4xx are never retried
+    - transient 5xx / network errors back off briefly
+    """
+    host = urlparse(url).netloc.lower()
+    if host in BLOCKED_DOMAINS:
+        raise BlockedSourceError(f"Blocked source domain: {host}")
+    do_sleep = sleep or asyncio.sleep
+
+    send_headers = dict(headers or {})
+    if conditional:
+        if conditional.get("etag"):
+            send_headers["If-None-Match"] = str(conditional["etag"])
+        if conditional.get("last_modified"):
+            send_headers["If-Modified-Since"] = str(conditional["last_modified"])
+
+    owns_client = client is None
+    if client is None:
+        client = httpx.AsyncClient(timeout=15.0, headers={"User-Agent": _USER_AGENT})
+    active_limiter = limiter or (DEFAULT_LIMITER if owns_client else None)
+    last_exc: Exception | None = None
+    try:
+        for attempt in range(1, max_attempts + 1):
+            try:
+                if active_limiter is not None:
+                    await active_limiter.wait(host, rate_limit_seconds)
+                resp = await guarded_get(
+                    client, url, check_dns=owns_client, headers=send_headers or None
+                )
+                if resp.status_code == 304:
+                    return resp
+                if resp.status_code == 429:
+                    delay = _retry_after_seconds(resp)
+                    if delay is None:
+                        delay = rate_limit_seconds * attempt
+                    if attempt == max_attempts or delay > max_backoff:
+                        raise RateLimitedError(host, delay)
+                    await do_sleep(delay)
+                    continue
+                if resp.status_code >= 500:
+                    last_exc = httpx.HTTPStatusError(
+                        f"HTTP {resp.status_code}", request=resp.request, response=resp
+                    )
+                    if attempt < max_attempts:
+                        await do_sleep(min(0.5 * attempt, max_backoff))
+                    continue
+                resp.raise_for_status()
+                return resp
+            except UnsafeTargetError as exc:
+                raise BlockedSourceError(str(exc)) from exc
+            except httpx.HTTPStatusError:
+                raise
+            except httpx.HTTPError as exc:
+                last_exc = exc
+                if attempt < max_attempts:
+                    await do_sleep(min(0.5 * attempt, max_backoff))
+        raise last_exc or RuntimeError("fetch failed without an error")
+    finally:
+        if owns_client:
+            await client.aclose()
+
+
 async def fetch_json_with_retry(
     url: str,
     *,
@@ -157,41 +388,16 @@ async def fetch_json_with_retry(
     client: httpx.AsyncClient | None = None,
 ) -> dict[str, Any]:
     """Fetch JSON from an authorized public endpoint with polite rate limit and retries."""
-    parsed = urlparse(url)
-    host = parsed.netloc.lower()
-    if host in BLOCKED_DOMAINS:
-        raise BlockedSourceError(f"Blocked source domain: {host}")
-
-    last_exc: Exception | None = None
-    owns_client = client is None
-    if client is None:
-        client = httpx.AsyncClient(
-            timeout=15.0,
-            headers={
-                "User-Agent": "YasCareer/0.1 (local-first job assistant; +https://github.com/Yasora-Labs/YasCareer)"
-            },
-        )
+    resp = await fetch_with_retry(
+        url,
+        rate_limit_seconds=rate_limit_seconds,
+        max_attempts=max_attempts,
+        client=client,
+    )
     try:
-        for attempt in range(1, max_attempts + 1):
-            try:
-                resp = await guarded_get(client, url, check_dns=owns_client)
-                if resp.status_code in (403, 429):
-                    if attempt == max_attempts:
-                        resp.raise_for_status()
-                    await asyncio.sleep(min(rate_limit_seconds * attempt, 5.0))
-                    continue
-                resp.raise_for_status()
-                return resp.json()
-            except UnsafeTargetError as exc:
-                raise BlockedSourceError(str(exc)) from exc
-            except (httpx.HTTPError, ValueError) as exc:
-                last_exc = exc
-                if attempt < max_attempts:
-                    await asyncio.sleep(min(0.5 * attempt, rate_limit_seconds))
-        raise last_exc or RuntimeError("fetch failed without an error")
-    finally:
-        if owns_client:
-            await client.aclose()
+        return resp.json()
+    except ValueError as exc:
+        raise FeedFormatError(f"{urlparse(url).netloc} did not return valid JSON") from exc
 
 
 def parse_arbeitnow_payload(payload: dict[str, Any], limit: int = 50) -> list[NormalizedJob]:
@@ -275,7 +481,7 @@ def parse_remotive_payload(payload: dict[str, Any], limit: int = 50) -> list[Nor
 
 
 def parse_greenhouse_payload(
-    payload: dict[str, Any], board_token: str, limit: int = 50
+    payload: dict[str, Any], board_token: str, limit: int = 50, company: str | None = None
 ) -> list[NormalizedJob]:
     """Normalize Greenhouse public board JSON API response."""
     items = payload.get("jobs", [])
@@ -288,14 +494,15 @@ def parse_greenhouse_payload(
         title = str(item.get("title") or "Untitled").strip()
         loc_obj = item.get("location") or {}
         location = str(loc_obj.get("name") or "").strip() if isinstance(loc_obj, dict) else ""
-        desc = _strip_html(str(item.get("content") or ""))
+        desc = _strip_html(unescape(str(item.get("content") or "")))
+        company_name = str(company or item.get("company_name") or board_token).strip()
         results.append(
             NormalizedJob(
                 external_id=str(item.get("id") or canonical),
                 canonical_url=canonical,
-                dedupe_key=compute_dedupe_key(board_token, title, location),
+                dedupe_key=compute_dedupe_key(company_name, title, location),
                 title=title,
-                company=board_token,
+                company=company_name,
                 location=location,
                 country=_infer_country(location),
                 work_model=_infer_work_model(None, location, desc),
@@ -307,7 +514,7 @@ def parse_greenhouse_payload(
                 salary_currency=None,
                 description=desc[:8000],
                 requirements=[],
-                posted_at=str(item.get("updated_at") or utc_now()),
+                posted_at=str(item.get("first_published") or item.get("updated_at") or utc_now()),
             )
         )
     return results
@@ -322,7 +529,16 @@ def _public_source_url(raw: str) -> str:
     return url
 
 
-def resolve_source_url(adapter_type: str, config: dict[str, Any]) -> str | None:
+def _greenhouse_token(config: dict[str, Any]) -> str:
+    token = str(config.get("board_token") or "").strip()
+    if not token or not re.match(r"^[a-zA-Z0-9_-]+$", token):
+        raise ValueError("Greenhouse adapter requires a valid board_token")
+    return token
+
+
+def resolve_source_url(
+    adapter_type: str, config: dict[str, Any], *, limit: int | None = None
+) -> str | None:
     """Resolve and validate the target URL for an authorized adapter."""
     if adapter_type not in ALLOWED_ADAPTER_TYPES:
         raise BlockedSourceError(f"Unsupported or unauthorized adapter: {adapter_type}")
@@ -335,11 +551,12 @@ def resolve_source_url(adapter_type: str, config: dict[str, Any]) -> str | None:
         raw = str(config.get("url") or "https://remotive.com/api/remote-jobs")
         return _public_source_url(raw)
     if adapter_type == "greenhouse":
-        token = str(config.get("board_token") or "").strip()
-        if not token or not re.match(r"^[a-zA-Z0-9_-]+$", token):
-            raise ValueError("Greenhouse adapter requires a valid board_token")
+        token = _greenhouse_token(config)
         return f"https://boards-api.greenhouse.io/v1/boards/{token}/jobs?content=true"
-    return None
+
+    from yascareer import regional_adapters
+
+    return regional_adapters.resolve_url(adapter_type, config, limit=limit)
 
 
 async def validate_source_connection(
@@ -350,7 +567,7 @@ async def validate_source_connection(
 ) -> dict[str, Any]:
     """Validate source policy and connectivity without throwing unhandled errors."""
     try:
-        url = resolve_source_url(adapter_type, config)
+        url = resolve_source_url(adapter_type, config, limit=1)
     except BlockedSourceError as exc:
         return {"ok": False, "status": "blocked", "message": redact_sensitive(str(exc))}
     except ValueError as exc:
@@ -361,17 +578,25 @@ async def validate_source_connection(
 
     owns_client = client is None
     if client is None:
-        client = httpx.AsyncClient(
-            timeout=8.0,
-            headers={
-                "User-Agent": (
-                    "YasCareer/0.1 (local-first job assistant; "
-                    "+https://github.com/Yasora-Labs/YasCareer)"
-                )
-            },
-        )
+        client = httpx.AsyncClient(timeout=8.0, headers={"User-Agent": _USER_AGENT})
     try:
-        resp = await guarded_get(client, url, check_dns=owns_client)
+        if adapter_type == "jsonld" and not await robots_allowed(
+            client, url, check_dns=owns_client
+        ):
+            return {
+                "ok": False,
+                "status": "blocked",
+                "message": "robots.txt does not allow fetching this page.",
+            }
+        resp = await guarded_get(
+            client, url, check_dns=owns_client, headers=request_headers(adapter_type) or None
+        )
+        if resp.status_code == 429:
+            return {
+                "ok": False,
+                "status": "rate_limited",
+                "message": str(RateLimitedError(urlparse(url).netloc, _retry_after_seconds(resp))),
+            }
         if resp.status_code >= 400:
             return {
                 "ok": False,
@@ -399,35 +624,78 @@ async def fetch_source_jobs(
     rate_limit_seconds: float = 2.0,
     limit: int = 50,
     client: httpx.AsyncClient | None = None,
+    conditional: dict[str, Any] | None = None,
+    page_adapter: Any | None = None,
+    limiter: DomainRateLimiter | None = None,
+    sleep: Callable[[float], Awaitable[Any]] | None = None,
 ) -> list[NormalizedJob]:
-    """Fetch and normalize jobs for an authorized adapter type."""
+    """Fetch and normalize jobs for an authorized adapter type.
+
+    ``conditional`` is an optional mutable dict carrying HTTP validators: pass the stored
+    {"etag", "last_modified"} in; on return it holds the fresh validators and
+    ``not_modified`` (True when the server answered 304 and nothing was parsed).
+    """
     if adapter_type not in ALLOWED_ADAPTER_TYPES:
         raise BlockedSourceError(f"Unsupported or unauthorized adapter: {adapter_type}")
+    if adapter_type == "manual":
+        return []
+
+    from yascareer import regional_adapters
+
+    if adapter_type == "jsonld":
+        return await regional_adapters.fetch_jsonld_jobs(
+            config,
+            limit=limit,
+            rate_limit_seconds=rate_limit_seconds,
+            client=client,
+            page_adapter=page_adapter,
+            limiter=limiter,
+            sleep=sleep,
+        )
+
+    url = resolve_source_url(adapter_type, config, limit=limit)
+    assert url is not None
+    resp = await fetch_with_retry(
+        url,
+        headers=request_headers(adapter_type),
+        conditional=conditional,
+        rate_limit_seconds=rate_limit_seconds,
+        client=client,
+        limiter=limiter,
+        sleep=sleep,
+    )
+    if conditional is not None:
+        conditional["not_modified"] = resp.status_code == 304
+        if resp.status_code == 304:
+            return []
+        conditional["etag"] = resp.headers.get("etag")
+        conditional["last_modified"] = resp.headers.get("last-modified")
+
+    host = urlparse(url).netloc
+
+    def _json() -> Any:
+        try:
+            return resp.json()
+        except ValueError as exc:
+            raise FeedFormatError(f"{host} did not return valid JSON") from exc
 
     if adapter_type == "arbeitnow":
-        url = _public_source_url(
-            str(config.get("url") or "https://www.arbeitnow.com/api/job-board-api")
-        )
-        payload = await fetch_json_with_retry(
-            url, rate_limit_seconds=rate_limit_seconds, client=client
-        )
-        return parse_arbeitnow_payload(payload, limit=limit)
-
+        return parse_arbeitnow_payload(_json(), limit=limit)
     if adapter_type == "remotive":
-        url = _public_source_url(str(config.get("url") or "https://remotive.com/api/remote-jobs"))
-        payload = await fetch_json_with_retry(
-            url, rate_limit_seconds=rate_limit_seconds, client=client
-        )
-        return parse_remotive_payload(payload, limit=limit)
-
+        return parse_remotive_payload(_json(), limit=limit)
     if adapter_type == "greenhouse":
-        token = str(config.get("board_token") or "").strip()
-        if not token or not re.match(r"^[a-zA-Z0-9_-]+$", token):
-            raise ValueError("Greenhouse adapter requires a valid board_token")
-        url = f"https://boards-api.greenhouse.io/v1/boards/{token}/jobs?content=true"
-        payload = await fetch_json_with_retry(
-            url, rate_limit_seconds=rate_limit_seconds, client=client
+        return parse_greenhouse_payload(
+            _json(),
+            board_token=_greenhouse_token(config),
+            limit=limit,
+            company=str(config.get("company_name") or "").strip() or None,
         )
-        return parse_greenhouse_payload(payload, board_token=token, limit=limit)
-
+    if adapter_type == "bundesagentur":
+        return regional_adapters.parse_bundesagentur_payload(_json(), config, limit=limit)
+    if adapter_type == "lever":
+        return regional_adapters.parse_lever_payload(_json(), config, limit=limit)
+    if adapter_type == "personio":
+        return regional_adapters.parse_personio_xml(resp.content, config, limit=limit)
+    if adapter_type == "feed":
+        return regional_adapters.parse_feed(resp.content, config, feed_url=url, limit=limit)
     return []
