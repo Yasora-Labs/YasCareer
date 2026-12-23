@@ -1,3 +1,5 @@
+<p align="center"><img src="assets/icon.svg" width="96" alt="YasCareer logo"></p>
+
 # YasCareer
 
 Discover. Match. Apply.
