@@ -2,65 +2,85 @@
 
 # YasCareer
 
-Discover. Match. Apply.
+**Discover. Match. Apply.** A local-first job search workspace for people who want to keep their CV and applications on their own computer: it finds jobs from public feeds, scores each one with a visible breakdown, and tracks your applications. Runs on macOS, Linux and Windows with Python, and in the browser of an Android or Apple phone. Alpha.
 
-An independent, open-source, local-first job discovery, explainable matching, and application workspace from Yasora Labs.
+A Yasora Labs product. Independent and open source.
 
-**Status:** MVP + PWA support implemented (M0–M5 + PWA). Localhost-only (`127.0.0.1:8780`), SQLite-backed, zero paid APIs required.
+### [⬇ Download](https://github.com/Yasora-Labs/YasCareer/releases/latest) (Python package) · [⭐ Star this project](https://github.com/Yasora-Labs/YasCareer) · [Issues](https://github.com/Yasora-Labs/YasCareer/issues/new)
 
-## Quick Start
+It is a small web app served only on your own machine (`127.0.0.1`), with a SQLite file as its storage. No account and no paid service is needed.
+
+| Home | Job list | Score breakdown |
+|---|---|---|
+| <img src="docs/screenshots/phone-home.png" width="240" alt="Home with counters and job filters"> | <img src="docs/screenshots/phone-jobs.png" width="240" alt="Two jobs with a match percentage each"> | <img src="docs/screenshots/phone-score.png" width="240" alt="The score of one job split into skills, role, work model, language, location and salary"> |
+
+<img src="docs/screenshots/desktop-discover.png" width="740" alt="Discover: counters, filters and two jobs with match scores">
+
+<img src="docs/screenshots/desktop-applications.png" width="740" alt="Applications: a draft with its cover letter, stage and follow-up date">
+
+*Made-up demo profile and jobs, loaded with `python -m yascareer.demo`; the pictures were taken in a browser at 1280 and 390 pixels wide.*
+
+## Features
+
+- Profile from your CV: reads PDF or text on your computer into a profile you can edit. It does not add skills you did not write.
+- Jobs from public feeds: Arbeitnow, Remotive and Greenhouse boards, with rate limits, retries, and removal of the same job found twice.
+- A 0 to 100 match score with a score for each criterion (skills, role, work model, language, location, salary). You can change the weights. Missing data, such as an undisclosed salary, is not treated as a rejection.
+- Applications: factual cover letter and CV drafts, Markdown export, stages, follow-up dates, interviews, and notes on replies and rejections.
+- Nothing is sent for you. An application is only marked as sent after you type `CONFIRM SEND`.
+- Backup and restore (JSON or SQLite), CSV and JSON export.
+- Dark and light theme, left-to-right and right-to-left, installable as a web app (PWA).
+- In-app update from GitHub Releases.
+- Optional: a local Ollama server for extra help, off unless you turn it on.
+
+## Platform status
+
+| Ready | In development | Open |
+|---|---|---|
+| macOS (release 0.1.0, run from the browser) | Linux, Windows, macOS Intel; Android and iPhone browsers (emulated only) | Native mobile apps |
+
+## Install
+
+YasCareer is a Python server with a browser interface; there are no native installers. Needs Python 3.11 or newer.
 
 ```bash
-# 1. Install dependencies
-uv sync --dev
-
-# 2. (Optional) Load synthetic demo data (zero real personal data)
-uv run python -m yascareer.demo
-
-# 3. Launch local server on http://127.0.0.1:8780
-./run.sh
-# or: uv run yascareer
+pip install yascareer-0.1.0-py3-none-any.whl     # from the release page; or: uv tool install ...
+yascareer                                         # then open http://127.0.0.1:8780
 ```
 
-## Key Capabilities
-- **Local-first persistence:** SQLite (`WAL` mode) with forward SQL migrations in `src/yascareer/migrations/`.
-- **Factual CV import:** Local PDF/text extraction (`pypdf`) into a user-editable profile. Never invents skills or claims.
-- **Authorized job feeds:** Public JSON adapters for Arbeitnow, Remotive, and Greenhouse boards with rate limits, retries, canonical URL normalization, and cross-source deduplication.
-- **Bounded background worker:** Pause, resume, cancel, retry backoff, and crash recovery.
-- **Explainable scoring:** Deterministic 0–100 score with per-criterion breakdown, user-adjustable weights, and clear separation between missing data (e.g., undisclosed salary) and explicit rejection.
-- **Application workspace & confirmation gate:** Factual CV/cover letter drafts, Markdown export, stage/follow-up/rejection tracking, interview schedule, manual email classification, and a server-enforced confirmation gate (`CONFIRM SEND`) before marking any application as sent.
-- **Settings, backup & exports:** Persistent dark/light theme and RTL/LTR direction in SQLite, JSON and SQLite binary backups, JSON restore, and CSV/JSON exports for jobs and applications.
-- **Opt-in local AI:** Ollama adapter (`YASCAREER_OLLAMA_ENABLED=1`) disabled by default.
-- **Jasmine Glass UI & Installable PWA:** Responsive dark/light theme, RTL/LTR toggle, first-run onboarding, accessible dialogs (`Esc` to close), `manifest.webmanifest`, `sw.js` offline shell precache (never caching `/api/*` errors), geometric jasmine SVG/PNG icons, and strict CSP headers.
+From a checkout: `uv sync --dev && ./run.sh`. Try it with demo data first: `uv run python -m yascareer.demo`.
 
-## Verification
+| Platform | How | Tested |
+|---|---|---|
+| macOS (Apple silicon) | commands above | Yes |
+| Linux, Windows, macOS Intel | same commands | CI runs the tests; a manual build-matrix workflow exists; not run on these machines by hand |
+| Android | Chrome: Install app | Emulator only, no physical phone |
+| iPhone, iPad | Safari: Add to Home Screen | Emulated view only, no iOS device |
+
+## Privacy
+
+Your profile, CV text, jobs and applications stay in a SQLite file on your computer. The page is served on `127.0.0.1` only and the browser never talks to other sites. The program itself uses the network to fetch the public job feeds you enable and, when you ask, to check GitHub for updates. There is no telemetry. The database and backups are not encrypted: use disk encryption.
+
+## Limits
+
+One user on one computer; no sync between devices. Matching is rule-based, not a learned model, and has only been checked on small synthetic examples. Reminders are dates inside the app, not system notifications. Coverage depends on the three public feeds.
+
+## Tools and technologies
+
+- Python 3.11+, FastAPI and Uvicorn, SQLite (WAL, migrations in `src/yascareer/migrations/`), `pypdf`, `httpx`, Pydantic.
+- Plain HTML, CSS and JavaScript front end with a service worker and web manifest (PWA); no front-end build step.
+- Packaging with `uv` (wheel and sdist); tests with `pytest` (100 tests) and `ruff`; GitHub Actions.
+- Development: human-led, with AI-assisted engineering, automated and browser tests. See [TOOLCHAIN.md](TOOLCHAIN.md).
+
+## Build and test
 
 ```bash
+uv sync --dev
 uv run ruff check src tests
 uv run pytest -q
 ```
 
-See [ADR-001](docs/ADR-001-foundation.md), [architecture](docs/ARCHITECTURE.md), [platform strategy](docs/PLATFORM_STRATEGY.md), [threat model](docs/THREAT_MODEL.md), [security](SECURITY.md), [toolchain](TOOLCHAIN.md), and [third-party notices](THIRD_PARTY_NOTICES.md).
+More: [architecture](docs/ARCHITECTURE.md), [platform strategy](docs/PLATFORM_STRATEGY.md), [threat model](docs/THREAT_MODEL.md), [security](SECURITY.md), [user guide](docs/USER_GUIDE.md), [third-party notices](THIRD_PARTY_NOTICES.md).
 
-## Install per platform
-YasCareer is a local Python server (FastAPI + SQLite) with an installable PWA front end. One codebase serves every platform through the browser; there are no native installers.
+## License
 
-| Platform | How | Verified |
-|---|---|---|
-| macOS (Apple Silicon) | `uv sync && ./run.sh`, open http://127.0.0.1:8780 | yes |
-| Linux / Windows / macOS Intel | same commands (needs Python 3.12+ and uv) | not verified on these hosts; manual CI workflow `build-matrix.yml` prepared |
-| Android | Chrome on the emulator loaded the app via `adb reverse` and offered "Install and create shortcut" | emulator only, no physical device |
-| iPhone / iPad | Safari "Add to Home Screen" when served over HTTPS or localhost | emulated UA/viewport only; no iOS device |
-
-## Screenshots
-`docs/evidence/` holds desktop 1280x800 (dark, light + RTL), phone 390x844 and Android emulator captures, all with synthetic data.
-
-## Limitations (honest list)
-- Single user, localhost only; no accounts or sync between devices.
-- Database and backups are unencrypted (rely on disk encryption).
-- Feeds: Arbeitnow, Remotive, Greenhouse public APIs only; coverage depends on them.
-- Matching is rule-based and explainable, not a learned model; accuracy tested on small labelled synthetic fixtures only.
-- Applications are never sent by the app; it only tracks them after your explicit confirmation.
-- Reminders are in-app follow-up dates; no OS push notifications.
-- Local AI (Ollama) is optional and off by default.
-- MIT licence; the owner confirms it before publication.
+[MIT](LICENSE).
