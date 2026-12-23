@@ -1380,7 +1380,10 @@ async function initRating() {
     try {
       show(await send("PUT", "/api/rating", { stars: n }));
       setStatus("ratStatus", `Thanks. Saved ${n} of 5 on this device.`);
-    } catch (e) { setStatus("ratStatus", e.message, true); }
+      setStatus("ratDlgStatus", "");
+    } catch (e) {
+      for (const id of ["ratStatus", "ratDlgStatus"]) setStatus(id, `Your rating was not saved: ${e.message}`, true);
+    }
   };
   document.querySelectorAll("[data-stars]").forEach((g) => sets.push(makeStars(g, pick)));
   let r = await api("/api/rating");
