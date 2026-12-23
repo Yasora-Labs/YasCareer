@@ -442,6 +442,17 @@
               <button id="updTokenClear" class="btn-ghost" type="button">Remove token</button>
             </div>
           </div>
+          <div id="ratingPanel" class="panel glass-surface">
+            <h2>Rate YasCareer</h2>
+            <p class="muted">Version <span id="ratVersion">-</span>. Your rating stays on this device; nothing is sent anywhere.</p>
+            <div class="star-rating" data-stars role="radiogroup" aria-label="Your rating, 1 to 5 stars"></div>
+            <div id="ratFollow" class="job-actions" hidden>
+              <a class="btn-secondary" id="ratStar" href="#" target="_blank" rel="noopener noreferrer">Star us on GitHub</a>
+              <a class="btn-ghost" id="ratReview" href="#" target="_blank" rel="noopener noreferrer">Write a review</a>
+            </div>
+            <p id="ratStatus" class="status-line" role="status" aria-live="polite"></p>
+            <p class="muted">GitHub has no star rating, only repository stars. These links open GitHub in your browser; you decide what to submit. Nothing is posted for you.</p>
+          </div>
         </section>
       </main>
     </div>
@@ -463,6 +474,28 @@
         <button id="updNow" class="btn-primary" type="button">Update now</button>
         <button id="updLater" class="btn-secondary" type="button">Later</button>
         <button id="updSkip" class="btn-ghost" type="button">Skip this version</button>
+      </div>
+    </dialog>
+    <dialog id="ratingDialog" class="glass-surface modal-dialog" aria-labelledby="ratTitle">
+      <h2 id="ratTitle">How is YasCareer working for you?</h2>
+      <p class="muted">Stored on this device only. Takes one click.</p>
+      <div class="star-rating" data-stars role="radiogroup" aria-label="Your rating, 1 to 5 stars"></div>
+      <div id="ratDlgFollow" class="job-actions" hidden>
+        <a class="btn-secondary" id="ratDlgStar" href="#" target="_blank" rel="noopener noreferrer">Star us on GitHub</a>
+        <a class="btn-ghost" id="ratDlgReview" href="#" target="_blank" rel="noopener noreferrer">Write a review</a>
+      </div>
+      <div class="job-actions">
+        <button id="ratLater" class="btn-secondary" type="button">Not now</button>
+        <button id="ratNever" class="btn-ghost" type="button">Don't ask again</button>
+      </div>
+    </dialog>
+
+    <dialog id="openFileDialog" class="glass-surface modal-dialog" aria-labelledby="ofTitle">
+      <h2 id="ofTitle">File received</h2>
+      <p id="ofText" class="muted"></p>
+      <div class="job-actions">
+        <button id="ofLoad" class="btn-primary" type="button">Load it</button>
+        <button id="ofDismiss" class="btn-secondary" type="button">Dismiss</button>
       </div>
     </dialog>
     <script src="/static/app.js" defer></script>

@@ -20,9 +20,21 @@ dev = [
     "pytest-asyncio>=1.2.0,<2.0.0",
     "ruff>=0.8.0,<1.0.0",
 ]
+# Desktop packaging only (docs/BUILD_DESKTOP.md); never a runtime dependency of the web app.
+desktop = [
+    "pywebview>=5.4,<7.0",
+    "pyinstaller>=6.10,<7.0",
+    "pillow>=10.0,<13.0",  # lets PyInstaller turn the PNG icon into .icns/.ico
+]
+desktop-linux = [
+    "pyqt6>=6.7,<7.0",
+    "pyqt6-webengine>=6.7,<7.0",
+    "qtpy>=2.4,<3.0",
+]
 
 [project.scripts]
 yascareer = "yascareer.cli:main"
+yascareer-desktop = "yascareer.desktop:main"
 
 [build-system]
 requires = ["hatchling"]

@@ -518,3 +518,33 @@ select { text-overflow: ellipsis; }
   input[type="file"] { min-height: 44px; padding-block: 10px; }
 }
 #updNotes { white-space: pre-wrap; }
+
+/* Star rating: logical properties so the row mirrors under dir="rtl". */
+.star-rating {
+  display: flex;
+  gap: 4px;
+  margin-block: 8px;
+}
+.star-rating button {
+  padding: 6px;
+  min-inline-size: 44px;
+  min-block-size: 44px;
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--text-muted);
+  line-height: 0;
+}
+.star-rating button svg {
+  inline-size: 28px;
+  block-size: 28px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+}
+.star-rating button.is-on {
+  color: var(--accent);
+}
+.star-rating button.is-on svg {
+  fill: currentColor;
+}

@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=YasCareer
+Comment=Local-first job search and application workspace
+Exec=yascareer %F
+Icon=yascareer
+Terminal=false
+Categories=Office;ProjectManagement;
+# Real importers: CV (PDF/TXT/Markdown) and JSON backup restore. All four types ship in
+# freedesktop shared-mime-info, so no custom mime-info XML is needed.
+MimeType=application/pdf;text/plain;text/markdown;application/json;
+StartupWMClass=YasCareer

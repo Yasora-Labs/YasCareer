@@ -87,6 +87,14 @@ class UpdateSkip(BaseModel):
     version: str = Field(max_length=64)
 
 
+class RatingIn(BaseModel):
+    stars: int = Field(ge=1, le=5)
+
+
+class RatingPrompted(BaseModel):
+    never: bool = False
+
+
 class ApplicationCreate(BaseModel):
     job_id: int
     notes: str = ""

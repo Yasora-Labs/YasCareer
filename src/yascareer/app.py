@@ -16,7 +16,7 @@ from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.background import BackgroundTask
 
-from yascareer import __version__, updater
+from yascareer import __version__, inbox, rating, updater
 from yascareer.adapters import (
     BlockedSourceError,
     fetch_source_jobs,
@@ -63,6 +63,8 @@ from yascareer.models import (
     InterviewCreate,
     InterviewUpdate,
     ProfileUpdate,
+    RatingIn,
+    RatingPrompted,
     SearchProfileCreate,
     SettingsUpdate,
     SourceCreate,
@@ -275,6 +277,38 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         result = _update_call(updater.rollback_data, app.state.db, app.state.db_path)
         app.state.pending_update = None
         return result
+
+    @app.get("/api/rating")
+    def api_rating_get() -> dict[str, Any]:
+        return rating.get_rating(app.state.db)
+
+    @app.put("/api/rating")
+    def api_rating_put(payload: RatingIn) -> dict[str, Any]:
+        return rating.set_rating(app.state.db, payload.stars)
+
+    @app.post("/api/rating/prompted")
+    def api_rating_prompted(payload: RatingPrompted) -> dict[str, Any]:
+        return rating.mark_prompted(app.state.db, payload.never)
+
+    def _inbox_call(fn, *args):
+        try:
+            return fn(app.state.db_path, *args)
+        except inbox.InboxError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    @app.get("/api/inbox")
+    def api_inbox() -> list[dict[str, Any]]:
+        return inbox.list_pending(app.state.db_path)
+
+    @app.get("/api/inbox/{file_id}/content")
+    def api_inbox_content(file_id: str) -> FileResponse:
+        path, _, _ = _inbox_call(inbox.resolve, file_id)
+        return FileResponse(path, media_type="application/octet-stream", filename=path.name)
+
+    @app.delete("/api/inbox/{file_id}")
+    def api_inbox_dismiss(file_id: str) -> dict[str, bool]:
+        _inbox_call(inbox.dismiss, file_id)
+        return {"dismissed": True}
 
     @app.get("/api/browser-engine")
     def api_browser_engine() -> dict[str, Any]:

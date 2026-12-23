@@ -8,7 +8,9 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import platform
 import re
+import shutil
 import sqlite3
 import subprocess
 import sys
@@ -150,13 +152,41 @@ def _valid_tag(tag: str) -> bool:
         return False
 
 
-def _find_assets(release: dict) -> tuple[dict | None, dict | None]:
+def desktop_asset_pattern(system: str, machine: str, appimage: bool = False) -> re.Pattern | None:
+    """Release-asset name for this OS (desktop builds, see docs/BUILD_DESKTOP.md)."""
+    if system == "Darwin":
+        arch = "arm64" if machine.lower() in ("arm64", "aarch64") else "x64"
+        return re.compile(rf"^YasCareer-.+-macos-{arch}\.dmg$")
+    if system == "Windows":
+        return re.compile(r"^YasCareer-.+-windows-x64-setup\.exe$")
+    if system == "Linux":
+        ext = r"x86_64\.AppImage" if appimage else r"amd64\.deb"
+        return re.compile(rf"^YasCareer-.+-linux-{ext}$")
+    return None
+
+
+def _is_desktop() -> bool:
+    return bool(getattr(sys, "frozen", False))
+
+
+def _find_assets(release: dict, desktop: bool | None = None) -> tuple[dict | None, dict | None]:
+    """(installable asset, checksum file). A pip install wants the wheel; a packaged desktop app
+    wants the installer built for its own OS."""
+    desktop = _is_desktop() if desktop is None else desktop
+    pattern = (
+        desktop_asset_pattern(
+            platform.system(), platform.machine(), bool(os.environ.get("APPIMAGE"))
+        ) if desktop else None
+    )
     wheel = sums = None
     for a in release.get("assets", []):
         name = a.get("name", "")
-        if name.endswith(".whl") and name.startswith("yascareer-"):
+        if desktop:
+            if pattern and pattern.match(name):
+                wheel = a
+        elif name.endswith(".whl") and name.startswith("yascareer-"):
             wheel = a
-        elif name in ("SHA256SUMS", "SHA256SUMS.txt"):
+        if name in ("SHA256SUMS", "SHA256SUMS.txt"):
             sums = a
     return wheel, sums
 
@@ -199,7 +229,8 @@ def check_for_updates(
     latest = release["tag_name"].lstrip("v")
     wheel, sums = _find_assets(release)
     if wheel is None or sums is None:
-        return {**base, "status": "up_to_date", "note": "Release has no wheel or SHA256SUMS asset."}
+        return {**base, "status": "up_to_date",
+                "note": "Release has no installable asset for this system, or no SHA256SUMS."}
     info = {**base, "latest": latest, "notes": (release.get("body") or "")[:4000],
             "prerelease": bool(release.get("prerelease"))}
     if _get(conn, "update_skipped_version") == latest and not manual:
@@ -264,16 +295,28 @@ def _pip_install(wheel: Path) -> None:
         raise UpdateError("The installer failed: " + (proc.stderr or proc.stdout)[-300:].strip())
 
 
+def _save_installer(path: Path) -> Path:
+    """Desktop builds cannot replace themselves: keep the verified installer in Downloads and let
+    the user run it (never executed from here)."""
+    dest_dir = Path.home() / "Downloads"
+    dest_dir = dest_dir if dest_dir.is_dir() else Path.home()
+    dest = dest_dir / path.name
+    shutil.copyfile(path, dest)
+    return dest
+
+
 def apply_update(
     conn: sqlite3.Connection,
     db_path: Path,
     *,
     client: httpx.Client | None = None,
-    install=_pip_install,
+    install=None,
     installed: str = __version__,
 ) -> dict[str, Any]:
     """Download the latest wheel, verify its SHA256, back up data, then pip-install it.
     User data (the database directory) is never modified except for the backup copy."""
+    desktop = _is_desktop()
+    install = install or (_save_installer if desktop else _pip_install)
     manual_check = check_for_updates(conn, db_path, manual=True, client=client, installed=installed)
     if manual_check["status"] != "available":
         raise UpdateError("No update is available.")
@@ -282,7 +325,7 @@ def apply_update(
     token = get_token(db_path)
     try:
         release = _pick_release(client, token, get_prefs(conn)["update_beta_channel"])
-        wheel, sums = _find_assets(release)
+        wheel, sums = _find_assets(release, desktop)
         with tempfile.TemporaryDirectory(prefix="yascareer-update-") as tmp:
             wheel_path = Path(tmp) / Path(wheel["name"]).name
             sums_path = Path(tmp) / "SHA256SUMS"
@@ -292,12 +335,14 @@ def apply_update(
             latest = manual_check["latest"]
             backup = pre_update_backup(conn, db_path, latest)
             _set(conn, "update_pending", {"from": installed, "to": latest, "backup": str(backup)})
-            install(wheel_path)
+            saved = install(wheel_path)
     except (httpx.HTTPError, PermissionError) as exc:
         raise UpdateError("Could not download the update.") from exc
     finally:
         if own:
             client.close()
+    if desktop:
+        return {"status": "downloaded", "from": installed, "to": latest, "path": str(saved)}
     return {"status": "installed", "from": installed, "to": latest, "restart_required": True}
 
 
