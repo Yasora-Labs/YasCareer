@@ -13,7 +13,7 @@ Updated 2026-12-22. Statuses: PASS, FAIL, BLOCKED, NOT TESTED, NOT APPLICABLE.
 | Linux | PASS | BLOCKED | BLOCKED | BLOCKED | NOT TESTED | NOT TESTED | NOT TESTED | NOT TESTED | NOT TESTED | NOT TESTED | NOT TESTED | BLOCKED | NOT TESTED | NOT TESTED |
 | Windows x64 | PASS | BLOCKED | BLOCKED | BLOCKED | NOT TESTED | NOT TESTED | NOT TESTED | NOT TESTED | NOT TESTED | NOT TESTED | NOT TESTED | BLOCKED | NOT TESTED | NOT TESTED |
 
-## Evidence (`docs/evidence/`, `docs/audit/`)
+## Evidence (`docs/audit/`; screenshots are kept outside the repository)
 - Tests: `uv run pytest -q` -> 32 passed; `ruff check` clean. Includes labelled matching accuracy, user-journey API test (first run, CV import, profile, filter, shortlist, application drafts, send gate, interview, rejection email, backup, restore on a fresh DB), dedupe, migration idempotency, PWA/security headers, live Arbeitnow sample (network dependent).
 - Browser QA in the Orca embedded browser at 1280x800 (dark, light+RTL; profile/sources/applications/settings full-page) and 390x844 (viewport verified via `innerWidth`, no horizontal overflow). Defects found and fixed: sidebar footer overflow, phone nav wrapping, muted-text contrast (AA now passes in both themes by script), stale service-worker cache.
 - Accessibility: scripted checks only (labels, landmarks, lang/dir, contrast >= 4.5). Keyboard/focus order and screen readers not manually tested, so the column says PASS only for what the script covers; treat as partial.
