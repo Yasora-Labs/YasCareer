@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.2
+
+- New Yasora Labs icon on every platform and installer; larger header mark and a soft background mark.
+- The rating thank-you message is laid out on its own line.
+
 ## 0.1.1
 - Optional AI writing help for the CV and cover letter: a local Ollama model (install and pick it in Settings), Claude Code, Codex, OpenCode or Antigravity. Off by default; command line tools run with their own tools switched off; nothing is saved or sent until you press the button.
 - The cover letter and the CV for each application can be edited and saved on the Applications page.

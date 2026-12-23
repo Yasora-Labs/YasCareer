@@ -548,3 +548,22 @@ select { text-overflow: ellipsis; }
 .star-rating button.is-on svg {
   fill: currentColor;
 }
+
+.rating-ask {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+html::before {
+  content: "";
+  position: fixed;
+  z-index: -1;
+  inset: 0;
+  margin: auto;
+  width: 88vmin;
+  height: 88vmin;
+  background: url("/static/icons/mark.svg") center / contain no-repeat;
+  opacity: 0.13;
+  filter: blur(9px);
+  pointer-events: none;
+}

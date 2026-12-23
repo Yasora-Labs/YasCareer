@@ -1,4 +1,4 @@
-const CACHE_NAME = "yascareer-shell-v14";
+const CACHE_NAME = "yascareer-shell-v15";
 const SHELL_ASSETS = [
   "/",
   "/manifest.webmanifest",
@@ -11,6 +11,7 @@ const SHELL_ASSETS = [
   "/static/yds/inter-latin-ext.woff2",
   "/static/app.js",
   "/static/icons/icon.svg",
+  "/static/icons/mark.svg",
   "/static/icons/icon-192.png",
   "/static/icons/icon-512.png",
 ];
