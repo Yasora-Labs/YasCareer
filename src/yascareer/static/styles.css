@@ -14,32 +14,41 @@
   --ok: var(--yas-color-ok);
   --warn: var(--yas-color-warn);
   --err: var(--yas-color-err);
-  --radius: var(--yas-radius-lg);
-  --shadow: var(--yas-shadow-card);
+  --radius: 28px;
+  --shadow: none;
 }
-
+/* Owner reference (YasMemora, measured from its screenshot): navy-grey Midnight neutrals in dark mode.
+   Dark only: the light theme keeps the DS tokens. */
+[data-theme="dark"] {
+  --yas-color-bg: #101116;
+  --yas-color-surface: #15161c;
+  --yas-color-surface-raised: #1d1e26;
+  --yas-color-border: #ffffff1a;
+  --yas-color-glass-subtle: #16181f99;
+  --yas-color-glass-balanced: #16181fcc;
+  --yas-color-glass-strong: #16181fe8;
+  --yas-color-glass-solid: #15161c;
+  --yas-color-glass-edge: #ffffff24;
+}
 *,
 *::before,
 *::after {
   box-sizing: border-box;
 }
-
 body {
   margin: 0;
   font-family: var(--yas-font-stack);
-  font-size: 14px;
-  line-height: 1.5;
+  font-size: 15px;
+  line-height: 1.55;
   color: var(--text-primary);
   background: var(--bg);
 }
-
 .app-shell {
   min-height: 100vh;
-  padding: 88px 20px 24px;
-  max-width: 1360px;
+  padding: 96px 32px 64px;
+  max-width: 1120px;
   margin: 0 auto;
 }
-
 .glass-surface {
   background: var(--surface);
   backdrop-filter: blur(var(--yas-glass-blur)) saturate(var(--yas-glass-sat));
@@ -48,99 +57,80 @@ body {
   border-radius: var(--radius);
   box-shadow: var(--shadow);
 }
-
-/* Wide screens: floating top bar. Small screens (<= 900px): brand strip on top, nav as a bottom bar. */
+/* Wide screens: floating glass pill, top centre. Small screens (<= 900px): brand on top, the pill floats at the bottom. */
 .sidebar {
   position: fixed;
   top: 12px;
-  inset-inline: 12px;
-  max-width: 1336px;
+  inset-inline: 0;
+  width: fit-content;
+  max-width: calc(100% - 24px);
   margin-inline: auto;
   z-index: 20;
   display: flex;
   align-items: center;
-  gap: 16px;
-  height: 56px;
-  padding: 0 12px;
+  gap: 4px;
+  height: 52px;
+  padding: 0 8px;
+  border-radius: 999px;
 }
-
 .brand {
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 4px;
+  gap: 10px;
+  padding: 4px 16px 4px 12px;
   flex-shrink: 0;
 }
-
 .jasmine-mark {
   color: var(--accent);
   flex-shrink: 0;
 }
-
 .brand-name {
-  font-size: 16px;
-  font-weight: 600;
-  letter-spacing: -0.01em;
+  font-size: 17px;
+  font-weight: 500;
 }
-
-.brand-sub {
-  font-size: 12px;
-  color: var(--text-muted);
-}
-
 .nav-list {
   display: flex;
   gap: 4px;
-  flex: 1;
   min-width: 0;
-  overflow-x: auto;
-  scrollbar-width: none;
 }
-
 .nav-item {
   display: flex;
   align-items: center;
   justify-content: flex-start;
-  gap: 10px;
-  height: 36px;
-  padding: 0 10px;
+  gap: 8px;
+  height: 38px;
+  padding: 0 14px;
   white-space: nowrap;
   border: 1px solid transparent;
-  border-radius: 8px;
+  border-radius: 999px;
   background: transparent;
   color: var(--text-secondary);
-  font-size: 14px;
+  font-size: 15px;
   cursor: pointer;
   text-align: start;
 }
-
 .nav-item:hover {
   background: var(--surface-hover);
   color: var(--text-primary);
 }
-
 .nav-item.active {
   background: var(--surface-hover);
   border-color: var(--border);
   color: var(--text-primary);
   font-weight: 500;
 }
-
 .sidebar-footer {
   display: flex;
   align-items: center;
   gap: 8px;
-  margin-inline-start: auto;
-  flex-shrink: 0;
+  flex-wrap: wrap;
 }
-
 .main-content {
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: 24px;
   min-width: 0;
 }
-
 .topbar {
   display: flex;
   align-items: center;
@@ -148,67 +138,64 @@ body {
   gap: 16px;
   flex-wrap: wrap;
 }
-
 h1 {
   margin: 0;
-  font-size: 22px;
-  font-weight: 600;
-  letter-spacing: -0.01em;
+  font-size: 32px;
+  font-weight: 500;
+  line-height: 1.2;
 }
-
 h2 {
   margin: 0 0 8px 0;
-  font-size: 16px;
-  font-weight: 600;
+  font-size: 18px;
+  font-weight: 500;
 }
-
 .subtitle,
 .muted {
-  margin: 4px 0 0 0;
-  font-size: 13px;
+  margin: 8px 0 0 0;
+  font-size: 14px;
   color: var(--text-secondary);
 }
-
+.topbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
 .stats-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 12px;
+  gap: 16px;
 }
-
 .stat-card {
-  padding: 16px;
+  padding: 20px 24px;
+  border-radius: 24px;
 }
-
 .stat-label {
   font-size: 12px;
   color: var(--text-secondary);
 }
-
 .stat-value {
   margin-top: 4px;
-  font-size: 24px;
-  font-weight: 600;
+  font-size: 28px;
+  font-weight: 500;
   font-variant-numeric: tabular-nums;
 }
-
 .view-panel {
   display: none;
   flex-direction: column;
-  gap: 16px;
+  gap: 24px;
 }
-
 .view-panel.active {
   display: flex;
 }
-
 .filter-bar {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-  padding: 12px;
+  padding: 12px 16px;
+  border-radius: 24px;
   align-items: center;
 }
-
 input[type="text"],
 input[type="search"],
 input[type="number"],
@@ -218,13 +205,12 @@ select,
 textarea {
   background: var(--surface-solid);
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: 14px;
   color: var(--text-primary);
-  padding: 8px 12px;
-  font-size: 13px;
+  padding: 10px 14px;
+  font-size: 14px;
   font-family: inherit;
 }
-
 .status-banner {
   padding: 12px 16px;
   border-radius: 8px;
@@ -233,11 +219,9 @@ textarea {
   color: var(--text-primary);
   font-size: 13px;
 }
-
 .onboarding-panel {
   border-color: var(--accent);
 }
-
 .modal-dialog {
   max-width: 680px;
   width: calc(100% - 32px);
@@ -245,12 +229,10 @@ textarea {
   padding: 20px;
   border-radius: var(--radius);
 }
-
 .modal-dialog::backdrop {
   background: rgba(0, 0, 0, 0.55);
   backdrop-filter: blur(4px);
 }
-
 .dialog-body {
   margin-top: 12px;
   font-size: 13px;
@@ -261,40 +243,32 @@ textarea {
   flex-direction: column;
   gap: 12px;
 }
-
 .breakdown-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
 }
-
 .breakdown-item {
   padding: 8px 12px;
   border: 1px solid var(--border);
   border-radius: 8px;
   background: var(--surface-solid);
 }
-
 .text-err {
   color: var(--err);
 }
-
 .text-ok {
   color: var(--ok);
 }
-
 select {
   padding-inline-end: 28px;
 }
-
 .filter-bar input[type="search"] {
   flex: 1 1 220px;
 }
-
 .filter-bar input[type="text"] {
   width: 140px;
 }
-
 .checkbox-label {
   display: inline-flex;
   align-items: center;
@@ -303,16 +277,16 @@ select {
   color: var(--text-secondary);
   padding: 0 4px;
 }
-
 button,
 a.btn-ghost,
 a.btn-secondary,
 a.btn-primary {
   font-family: inherit;
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 500;
-  border-radius: 8px;
-  padding: 8px 14px;
+  border-radius: 14px;
+  padding: 10px 18px;
+  gap: 8px;
   cursor: pointer;
   border: 1px solid transparent;
   text-decoration: none;
@@ -320,7 +294,6 @@ a.btn-primary {
   align-items: center;
   justify-content: center;
 }
-
 a:focus-visible,
 button:focus-visible,
 input:focus-visible,
@@ -329,37 +302,34 @@ textarea:focus-visible {
   outline: var(--yas-ring) solid var(--yas-color-focus);
   outline-offset: 2px;
 }
-
 .btn-primary {
   background: var(--accent);
   color: var(--accent-ink);
 }
-
 .btn-secondary {
-  background: var(--surface-hover);
+  background: transparent;
   color: var(--text-primary);
-  border-color: var(--border);
+  border-color: var(--yas-color-glass-edge);
 }
-
+.btn-secondary:hover,
+.btn-ghost:hover {
+  background: var(--surface-hover);
+}
 .btn-ghost {
   background: transparent;
   color: var(--text-secondary);
   border-color: var(--border);
-  padding: 6px 10px;
-  font-size: 12px;
+  padding: 8px 14px;
 }
-
 .cards-stack {
   display: flex;
   flex-direction: column;
   gap: 12px;
 }
-
 .job-card,
 .panel {
-  padding: 20px;
+  padding: 24px;
 }
-
 .job-header {
   display: flex;
   justify-content: space-between;
@@ -367,13 +337,11 @@ textarea:focus-visible {
   gap: 12px;
   flex-wrap: wrap;
 }
-
 .job-title {
-  font-size: 16px;
-  font-weight: 600;
+  font-size: 18px;
+  font-weight: 500;
   margin: 0;
 }
-
 .job-meta {
   display: flex;
   flex-wrap: wrap;
@@ -382,38 +350,33 @@ textarea:focus-visible {
   font-size: 12px;
   color: var(--text-secondary);
 }
-
 .pill {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 2px 8px;
-  border-radius: 6px;
+  padding: 2px 10px;
+  border-radius: 999px;
   border: 1px solid var(--border);
   font-size: 12px;
   color: var(--text-secondary);
 }
-
 .dot {
   width: 6px;
   height: 6px;
   border-radius: 50%;
   background: var(--ok);
 }
-
 .job-actions {
   display: flex;
   gap: 8px;
-  margin-top: 12px;
+  margin-top: 16px;
   flex-wrap: wrap;
 }
-
 .two-col {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 16px;
+  gap: 24px;
 }
-
 .field {
   display: flex;
   flex-direction: column;
@@ -422,70 +385,69 @@ textarea:focus-visible {
   font-size: 13px;
   color: var(--text-secondary);
 }
-
 .row-fields {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
 }
-
 .status-line {
   font-size: 12px;
   color: var(--text-secondary);
   min-height: 18px;
   margin-top: 8px;
 }
-
 .pwa-status {
   font-size: 11px;
   color: var(--text-muted);
   padding: 6px 10px;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: 999px;
   text-align: center;
 }
-
-@media (max-width: 1399px) {
+@media (max-width: 1199px) {
   .sidebar-footer .pwa-status { display: none; }
 }
-
 /* 360px phones: 6 tabs leave ~58px each, too narrow for the longest label. */
 @media (max-width: 400px) {
+  .nav-item { font-size: 10px; }
   .nav-item span[data-short] { font-size: 0; }
   .nav-item span[data-short]::after { content: attr(data-short); font-size: 11px; }
 }
-
 @media (max-width: 900px) {
   .app-shell {
-    padding: 72px 12px calc(84px + env(safe-area-inset-bottom));
+    padding: 72px 16px calc(104px + env(safe-area-inset-bottom));
   }
+  h1 { font-size: 28px; }
   .sidebar {
+    position: absolute;
+    top: 12px;
     inset-inline: 0;
-    top: 0;
+    width: auto;
     max-width: none;
-    height: 56px;
-    padding: 0 12px;
-    border-width: 0 0 1px;
+    height: 48px;
+    padding: 0 16px;
+    border: 0;
     border-radius: 0;
-    box-shadow: none;
+    background: none;
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
-    background: var(--yas-glass-bg);
   }
+  .brand { padding: 4px 0; }
   .nav-list {
     position: fixed;
-    inset-inline: 0;
-    bottom: 0;
+    inset-inline: 12px;
+    bottom: calc(12px + env(safe-area-inset-bottom));
+    max-width: 520px;
+    margin-inline: auto;
     z-index: 20;
-    flex: none;
     justify-content: space-around;
     gap: 0;
-    padding: 6px 4px calc(6px + env(safe-area-inset-bottom));
-    overflow: visible;
+    padding: 6px;
     background: var(--yas-glass-bg);
     -webkit-backdrop-filter: blur(var(--yas-glass-blur)) saturate(var(--yas-glass-sat));
     backdrop-filter: blur(var(--yas-glass-blur)) saturate(var(--yas-glass-sat));
-    border-top: 1px solid var(--yas-color-glass-edge);
+    border: 1px solid var(--yas-color-glass-edge);
+    border-radius: 999px;
   }
   .nav-item {
     flex: 1 1 0;
@@ -497,6 +459,7 @@ textarea:focus-visible {
     min-height: 52px;
     padding: 4px 0;
     font-size: 11px;
+    border-radius: 28px;
   }
   .nav-item span {
     max-width: 100%;
@@ -505,37 +468,35 @@ textarea:focus-visible {
     line-height: 1.2;
     overflow-wrap: normal;
   }
-  .sidebar-footer .pwa-status { display: none; }
   .stats-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
   }
+  .stat-card { padding: 16px 20px; }
+  .job-card, .panel { padding: 20px; }
   .two-col,
   .row-fields {
     grid-template-columns: 1fr;
   }
 }
-
 @media (max-width: 480px) {
   .filter-bar input[type="text"] {
     width: 100%;
   }
 }
-
-
 .skip-link {
   position: absolute;
   inset-inline-start: 8px;
   top: -48px;
   z-index: 100;
   padding: 8px 14px;
-  border-radius: 8px;
+  border-radius: 14px;
   background: var(--accent);
   color: var(--accent-ink);
   font-weight: 600;
 }
 .skip-link:focus { top: 8px; z-index: 100; }
 #main:focus { outline: none; }
-
 /* Layout robustness: long option text must not stretch forms (390px overflow fix). */
 .two-col > *, .panel, .field, .row-fields > * { min-width: 0; }
 select, input, textarea { max-width: 100%; }
@@ -545,7 +506,6 @@ select { text-overflow: ellipsis; }
 .history-list { margin: 8px 0 0; padding-inline-start: 20px; font-size: 13px; color: var(--text-secondary); }
 .reminder-overdue { color: var(--err); border-color: currentColor; }
 .reminder-today { color: var(--accent); border-color: currentColor; }
-
 /* Touch targets: >= 44px on coarse pointers and phone widths (WCAG 2.5.8 target size). */
 @media (pointer: coarse), (max-width: 480px) {
   button, .btn-ghost, .btn-secondary, .btn-primary, .nav-item, select,

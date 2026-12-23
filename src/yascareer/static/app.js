@@ -61,7 +61,7 @@ function applyThemeAndDir(theme, dir) {
   html.setAttribute("dir", dir);
   const themeMeta = document.querySelector('meta[name="theme-color"]');
   if (themeMeta) {
-    themeMeta.setAttribute("content", theme === "dark" ? "#070707" : "#ffffff");
+    themeMeta.setAttribute("content", theme === "dark" ? "#101116" : "#ffffff");
   }
   const themeBtn = document.getElementById("themeToggle");
   if (themeBtn) themeBtn.textContent = `Theme: ${theme === "dark" ? "Dark" : "Light"}`;
@@ -351,10 +351,10 @@ async function loadJobs() {
           <span class="pill"><span class="dot"></span>${esc(scoreText)}</span>
         </div>
         <div class="job-actions">
-          <button class="btn-secondary" data-action="details" type="button">Details &amp; score</button>
-          <button class="btn-secondary" data-action="shortlist" type="button">${job.shortlisted ? "Shortlisted" : "Shortlist"}</button>
-          <button class="btn-secondary" data-action="save" type="button">${job.saved ? "Saved" : "Save"}</button>
-          <button class="btn-secondary" data-action="draft" type="button">Draft application</button>
+          <button class="btn-secondary" data-action="details" type="button"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8v.01"/></svg>Details &amp; score</button>
+          <button class="btn-secondary" data-action="shortlist" type="button"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="m5 12 4.5 4.5L19 7"/></svg>${job.shortlisted ? "Shortlisted" : "Shortlist"}</button>
+          <button class="btn-secondary" data-action="save" type="button"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M7 4h10a1 1 0 0 1 1 1v15l-6-4-6 4V5a1 1 0 0 1 1-1Z"/></svg>${job.saved ? "Saved" : "Save"}</button>
+          <button class="btn-secondary" data-action="draft" type="button"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M7 3h7l5 5v13a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1Z"/><path d="M14 3v5h5"/></svg>Draft application</button>
           <a class="btn-ghost" href="${safeHref(job.canonical_url)}" target="_blank" rel="noopener noreferrer">Open source</a>
         </div>
       `;

@@ -1,4 +1,4 @@
-const CACHE_NAME = "yascareer-shell-v6";
+const CACHE_NAME = "yascareer-shell-v7";
 const SHELL_ASSETS = [
   "/",
   "/manifest.webmanifest",

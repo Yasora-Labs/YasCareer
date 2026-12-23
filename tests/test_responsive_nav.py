@@ -19,18 +19,33 @@ def _block(css: str, start: str) -> str:
 def test_wide_nav_is_floating_top_bar():
     side = _block(CSS, "\n.sidebar {")
     assert "position: fixed" in side and "top: 12px" in side and "flex-direction" not in side
+    assert "border-radius: 999px" in side and "width: fit-content" in side  # centred glass pill
+
+
+def test_page_matches_yasmemora_scale():
+    assert re.search(r"--radius: 28px", CSS)
+    assert "font-size: 32px" in _block(CSS, "\nh1 {")
+    assert "max-width: 1120px" in _block(CSS, ".app-shell {")
+    assert "#101116" in CSS  # navy-grey Midnight neutral from the owner reference
+
+
+def test_reduced_motion_is_honoured_and_app_css_adds_no_motion():
+    base = (STATIC / "yds/base.css").read_text()
+    assert "prefers-reduced-motion: reduce" in base and "transition-duration: 0.01ms" in base
+    assert not re.search(r"\b(animation|transition)\s*:", CSS)
 
 
 def test_small_screen_nav_is_bottom_bar():
     small = _block(CSS, "@media (max-width: 900px)")
     nav = _block(small, ".nav-list {")
-    assert "position: fixed" in nav and "bottom: 0" in nav
-    assert "inset-inline: 0" in nav
-    assert re.search(r"padding: 72px 12px calc\(84px", small)  # room for the bar
+    assert "position: fixed" in nav and "bottom: calc(12px" in nav  # floating, not edge-to-edge
+    assert "border-radius: 999px" in nav and "backdrop-filter" in nav
+    assert re.search(r"padding: 72px 16px calc\(104px", small)  # room for the pill
 
 
 def test_layout_uses_logical_properties():
-    assert not re.search(r"(?<![\w-])(margin|padding)-(left|right)\s*:|(?<![\w-])(left|right)\s*:", CSS)
+    pat = r"(?<![\w-])(margin|padding)-(left|right)\s*:|(?<![\w-])(left|right)\s*:"
+    assert not re.search(pat, CSS)
 
 
 def test_ui_never_mentions_text_direction():

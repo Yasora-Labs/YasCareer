@@ -1,4 +1,4 @@
-"""WCAG AA contrast for the vendored Yasora design-system v0.4.0 tokens (dark + light, YasCareer accent)."""
+"""WCAG AA contrast for vendored Yasora design-system v0.4.0 tokens (dark + light, YasCareer)."""
 import re
 from pathlib import Path
 
@@ -23,11 +23,20 @@ def _ratio(a: str, b: str) -> float:
     return (x + 0.05) / (y + 0.05)
 
 
-@pytest.mark.parametrize("theme,sel", [("dark", ':root, [data-theme="dark"]'), ("light", '[data-theme="light"]')])
+@pytest.mark.parametrize(
+    "theme,sel",
+    [("dark", ':root, [data-theme="dark"]'), ("light", '[data-theme="light"]')],
+)
 def test_tokens_meet_aa(theme, sel):
     t = _vars((YDS / "tokens.css").read_text(), sel)
+    if theme == "dark":  # app-level navy-grey override (owner reference)
+        t.update(_vars((YDS.parent / "styles.css").read_text(), '[data-theme="dark"]'))
     prod = (YDS / "products.css").read_text()
-    pat = r'\[data-product="yascareer"\]' if theme == "dark" else r'\[data-theme="light"\]\[data-product="yascareer"\]'
+    pat = (
+        r'\[data-product="yascareer"\]'
+        if theme == "dark"
+        else r'\[data-theme="light"\]\[data-product="yascareer"\]'
+    )
     m = re.search(pat + r"[^{]*\{([^}]*)\}", prod)
     t.update(dict(re.findall(r"(--[\w-]+):\s*(#[0-9a-fA-F]{6})", m.group(1))))
     for fg in ("text", "text-secondary", "text-muted", "accent", "ok", "warn", "err"):
