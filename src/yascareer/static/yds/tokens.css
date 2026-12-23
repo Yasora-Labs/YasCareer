@@ -39,12 +39,16 @@
   --yas-radius-md: 10px;
   --yas-radius-lg: 12px;
   --yas-radius-xl: 16px;
+  --yas-radius-control: 14px;
+  --yas-radius-card: 28px;
   --yas-radius-pill: 999px;
   --yas-size-target-min: 44px;
   --yas-size-target-tv: 56px;
   --yas-size-focus-ring: 3px;
   --yas-size-icon: 20px;
+  --yas-size-nav-height: 56px;
   --yas-breakpoint-tablet: 700px;
+  --yas-breakpoint-nav: 860px;
   --yas-breakpoint-desktop: 1150px;
   --yas-breakpoint-tv: 1920px;
   --yas-font-size-xs: 12px;
@@ -82,7 +86,7 @@
   --yas-color-text-secondary: #c7c7c7;
   --yas-color-text-muted: #989898;
   --yas-color-border: #ffffff17;
-  --yas-color-accent: #7db0b3;
+  --yas-color-accent: #bdb4ea;
   --yas-color-accent-ink: #1b1b1a;
   --yas-color-ok: #5fd37f;
   --yas-color-warn: #f7c243;
@@ -105,7 +109,7 @@
   --yas-color-text-secondary: #484846;
   --yas-color-text-muted: #6b6b68;
   --yas-color-border: #e9e9e6;
-  --yas-color-accent: #0f7a70;
+  --yas-color-accent: #5b4bc4;
   --yas-color-accent-ink: #ffffff;
   --yas-color-ok: #1e6b2b;
   --yas-color-warn: #8a5a0c;
@@ -129,7 +133,7 @@
     --yas-color-text-secondary: #484846;
     --yas-color-text-muted: #6b6b68;
     --yas-color-border: #e9e9e6;
-    --yas-color-accent: #0f7a70;
+    --yas-color-accent: #5b4bc4;
     --yas-color-accent-ink: #ffffff;
     --yas-color-ok: #1e6b2b;
     --yas-color-warn: #8a5a0c;
