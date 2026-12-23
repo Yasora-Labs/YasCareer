@@ -39,3 +39,10 @@ Updated 2026-12-22. Statuses: PASS, FAIL, BLOCKED, NOT TESTED, NOT APPLICABLE.
     - Settings & Backup: 15 focusable stops (Sync, theme/dir/LLM/browser selects, backup/restore controls).
   - VoiceOver / screen-reader testing: **owner-only** (NOT TESTED).
 - Manual build-matrix workflow (`51127368781` on `fafff71`): `ubuntu-latest` PASS (61 passed, 1 skipped) and `macos-15-intel` PASS (61 passed, 1 skipped) with byte-identical hashes (`whl: 5a027a82027a529e0694f441128de391372a4a904bdff13ed499b6a7c949fb61`, `tar.gz: 269adae8f401da94d73f4165f5f82c084a2d4c8b7d8eeaf71047537d5e9340d2`). `windows-latest` had 2 POSIX mode-bit assertion failures (`test_d7_restore_preview_and_safety_copy` and `test_db_file_and_new_dir_permissions`); guarded with `os.name == "posix"`. Artifact upload is impossible (repository Actions storage quota exhausted), hashes are printed in logs instead.
+
+## Update after the YasMemora UI pass (10c37a7)
+- RTL (forced `dir=rtl`, 1280 and 360 px, all six views): PASS, no horizontal overflow, nav pill and cards mirror via logical properties (`tests/test_responsive_nav.py`). No in-app RTL switch exists by design.
+- Reduced motion: PASS by construction (`yds/base.css` rule; `styles.css` has no `transition`/`animation`), asserted in `tests/test_responsive_nav.py`.
+- Test flake: not reproducible; 25 consecutive full-suite runs and 20 runs of the timing-sensitive files under 8 busy CPU loops, 0 failures.
+- Still owner-only: VoiceOver, signing, merge/publish, licence and trademark.
+

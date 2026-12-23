@@ -3,13 +3,17 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="theme-color" content="#111214" />
+    <meta name="theme-color" content="#101116" />
     <title>YasCareer — Discover, Match, Apply</title>
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="icon" type="image/svg+xml" href="/static/icons/icon.svg" />
     <link rel="apple-touch-icon" href="/static/icons/icon-192.png" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-title" content="YasCareer" />
+    <link rel="stylesheet" href="/static/yds/tokens.css" />
+    <link rel="stylesheet" href="/static/yds/fonts.css" />
+    <link rel="stylesheet" href="/static/yds/base.css" />
+    <link rel="stylesheet" href="/static/yds/products.css" />
     <link rel="stylesheet" href="/static/styles.css" />
   </head>
   <body>
@@ -17,56 +21,38 @@
     <div class="app-shell">
       <aside class="sidebar glass-surface" aria-label="Primary navigation">
         <div class="brand">
-          <svg class="jasmine-mark" viewBox="0 0 32 32" width="28" height="28" fill="none" aria-hidden="true">
-            <rect width="32" height="32" rx="8" fill="#181B21"/>
-            <g fill="#F5F2EB">
-              <path d="M16 5.5 C18 8.4 18 11.8 16 14 C14 11.8 14 8.4 16 5.5 Z"/>
-              <path d="M16 5.5 C18 8.4 18 11.8 16 14 C14 11.8 14 8.4 16 5.5 Z" transform="rotate(72 16 16)"/>
-              <path d="M16 5.5 C18 8.4 18 11.8 16 14 C14 11.8 14 8.4 16 5.5 Z" transform="rotate(144 16 16)"/>
-              <path d="M16 5.5 C18 8.4 18 11.8 16 14 C14 11.8 14 8.4 16 5.5 Z" transform="rotate(216 16 16)"/>
-              <path d="M16 5.5 C18 8.4 18 11.8 16 14 C14 11.8 14 8.4 16 5.5 Z" transform="rotate(288 16 16)"/>
-            </g>
-            <circle cx="16" cy="16" r="1.8" fill="#C89B3C"/>
-          </svg>
+          <svg class="jasmine-mark" viewBox="0 0 24 24" width="28" height="28" fill="currentColor" aria-hidden="true"><path d="M12 2.4c2.6 2.6 2.9 6.2 0 9.6-2.9-3.4-2.6-7 0-9.6z"/><path d="M12 2.4c2.6 2.6 2.9 6.2 0 9.6-2.9-3.4-2.6-7 0-9.6z" transform="rotate(72 12 12)"/><path d="M12 2.4c2.6 2.6 2.9 6.2 0 9.6-2.9-3.4-2.6-7 0-9.6z" transform="rotate(144 12 12)"/><path d="M12 2.4c2.6 2.6 2.9 6.2 0 9.6-2.9-3.4-2.6-7 0-9.6z" transform="rotate(216 12 12)"/><path d="M12 2.4c2.6 2.6 2.9 6.2 0 9.6-2.9-3.4-2.6-7 0-9.6z" transform="rotate(288 12 12)"/><circle cx="12" cy="12" r="1.7"/></svg>
           <div>
             <div class="brand-name">YasCareer</div>
-            <div class="brand-sub">Yasora Labs · Local</div>
           </div>
         </div>
 
         <nav class="nav-list">
           <button class="nav-item active" data-view="discover" type="button" aria-current="page">
-            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
             <span>Discover</span>
           </button>
           <button class="nav-item" data-view="profile" type="button">
-            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 20c1.6-3.5 4.4-5 8-5s6.4 1.5 8 5"/></svg>
-            <span>Profile &amp; CV</span>
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 20c1.6-3.5 4.4-5 8-5s6.4 1.5 8 5"/></svg>
+            <span>Profile</span>
           </button>
           <button class="nav-item" data-view="sources" type="button">
-            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="3" y="4" width="18" height="6" rx="1.5"/><rect x="3" y="14" width="18" height="6" rx="1.5"/></svg>
-            <span>Sources &amp; Queue</span>
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="3" y="4" width="18" height="6" rx="1.5"/><rect x="3" y="14" width="18" height="6" rx="1.5"/></svg>
+            <span>Sources</span>
           </button>
-          <button class="nav-item" data-view="applications" type="button">
-            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M7 3h7l5 5v13a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1Z"/><path d="M14 3v5h5"/></svg>
-            <span>Applications</span>
+          <button class="nav-item" data-view="applications" type="button" aria-label="Applications">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M7 3h7l5 5v13a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1Z"/><path d="M14 3v5h5"/></svg>
+            <span data-short="Apps">Applications</span>
           </button>
           <button class="nav-item" data-view="reminders" type="button">
-            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M6 9a6 6 0 0 1 12 0c0 6 2 7 2 7H4s2-1 2-7Z"/><path d="M10 20a2 2 0 0 0 4 0"/></svg>
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M6 9a6 6 0 0 1 12 0c0 6 2 7 2 7H4s2-1 2-7Z"/><path d="M10 20a2 2 0 0 0 4 0"/></svg>
             <span>Reminders</span>
           </button>
           <button class="nav-item" data-view="settings" type="button">
-            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg>
-            <span>Settings &amp; Backup</span>
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg>
+            <span>Settings</span>
           </button>
         </nav>
-
-        <div class="sidebar-footer">
-          <div id="pwaStatus" class="pwa-status" aria-live="polite">Localhost ready</div>
-          <button id="installAppBtn" class="btn-secondary" type="button" hidden>Install app</button>
-          <button id="themeToggle" class="btn-ghost" type="button" aria-label="Toggle color theme">Theme: Dark</button>
-          <button id="dirToggle" class="btn-ghost" type="button" aria-label="Toggle text direction">Dir: LTR</button>
-        </div>
       </aside>
 
       <main id="main" tabindex="-1" class="main-content">
@@ -84,7 +70,12 @@
             <p class="subtitle">Local-first job search on 127.0.0.1</p>
           </div>
           <div class="topbar-actions">
-            <button id="syncDefaultBtn" class="btn-primary" type="button">Sync authorized feed</button>
+            <div class="sidebar-footer">
+              <div id="pwaStatus" class="pwa-status" aria-live="polite">Localhost ready</div>
+              <button id="installAppBtn" class="btn-secondary" type="button" hidden>Install app</button>
+              <button id="themeToggle" class="btn-secondary" type="button" aria-label="Toggle color theme">Theme: Dark</button>
+            </div>
+            <button id="syncDefaultBtn" class="btn-primary" type="button"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.7"/><path d="M20 4v5h-5"/></svg>Sync authorized feed</button>
           </div>
         </header>
 
@@ -380,13 +371,6 @@
                     <option value="light">Light</option>
                   </select>
                 </label>
-                <label class="field">
-                  <span>Text direction</span>
-                  <select id="setDir">
-                    <option value="ltr">LTR (Left-to-right)</option>
-                    <option value="rtl">RTL (Right-to-left)</option>
-                  </select>
-                </label>
               </div>
               <div class="row-fields">
                 <label class="field">
@@ -439,6 +423,25 @@
               <div id="backupStatus" class="status-line" aria-live="polite"></div>
             </div>
           </div>
+          <div id="updatesPanel" class="panel glass-surface">
+            <h2>Updates</h2>
+            <p class="muted">Installed version <span id="updCurrent">-</span>. Checks GitHub Releases only; nothing about you is sent. Your data is never touched by an update.</p>
+            <label class="checkbox-label"><input id="updAuto" type="checkbox" /><span>Check for updates once a day</span></label>
+            <label class="checkbox-label"><input id="updBeta" type="checkbox" /><span>Include beta releases</span></label>
+            <div class="job-actions">
+              <button id="updCheckBtn" class="btn-primary" type="button">Check for updates</button>
+              <button id="updRollbackBtn" class="btn-secondary" type="button" hidden>Restore data backup</button>
+            </div>
+            <div id="updStatus" class="status-line" role="status" aria-live="polite"></div>
+            <label class="field">
+              <span>Access token for a private repository (read-only, optional)</span>
+              <input id="updToken" type="password" autocomplete="off" placeholder="Stored only on this device" />
+            </label>
+            <div class="job-actions">
+              <button id="updTokenSave" class="btn-secondary" type="button">Save token</button>
+              <button id="updTokenClear" class="btn-ghost" type="button">Remove token</button>
+            </div>
+          </div>
         </section>
       </main>
     </div>
@@ -451,6 +454,17 @@
       <div id="dialogBody" class="dialog-body"></div>
     </dialog>
 
+    <dialog id="updateDialog" class="glass-surface modal-dialog" aria-labelledby="updTitle">
+      <h2 id="updTitle">Update available</h2>
+      <p id="updVersions" class="muted"></p>
+      <div id="updNotes" class="dialog-body"></div>
+      <div id="updDialogStatus" class="status-line" role="status" aria-live="polite"></div>
+      <div class="job-actions">
+        <button id="updNow" class="btn-primary" type="button">Update now</button>
+        <button id="updLater" class="btn-secondary" type="button">Later</button>
+        <button id="updSkip" class="btn-ghost" type="button">Skip this version</button>
+      </div>
+    </dialog>
     <script src="/static/app.js" defer></script>
   </body>
 </html>

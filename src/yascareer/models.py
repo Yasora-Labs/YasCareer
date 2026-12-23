@@ -74,6 +74,19 @@ class SettingsUpdate(BaseModel):
     browser_engine: str | None = None
 
 
+class UpdatePrefs(BaseModel):
+    update_auto_check: bool | None = None
+    update_beta_channel: bool | None = None
+
+
+class UpdateToken(BaseModel):
+    token: str | None = Field(default=None, max_length=255)
+
+
+class UpdateSkip(BaseModel):
+    version: str = Field(max_length=64)
+
+
 class ApplicationCreate(BaseModel):
     job_id: int
     notes: str = ""

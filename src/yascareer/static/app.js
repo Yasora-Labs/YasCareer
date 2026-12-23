@@ -61,16 +61,12 @@ function applyThemeAndDir(theme, dir) {
   html.setAttribute("dir", dir);
   const themeMeta = document.querySelector('meta[name="theme-color"]');
   if (themeMeta) {
-    themeMeta.setAttribute("content", theme === "dark" ? "#111214" : "#f5f4ef");
+    themeMeta.setAttribute("content", theme === "dark" ? "#101116" : "#ffffff");
   }
   const themeBtn = document.getElementById("themeToggle");
-  const dirBtn = document.getElementById("dirToggle");
   if (themeBtn) themeBtn.textContent = `Theme: ${theme === "dark" ? "Dark" : "Light"}`;
-  if (dirBtn) dirBtn.textContent = `Dir: ${dir.toUpperCase()}`;
   const setTheme = document.getElementById("setTheme");
-  const setDir = document.getElementById("setDir");
   if (setTheme) setTheme.value = theme;
-  if (setDir) setDir.value = dir;
   try {
     localStorage.setItem("yascareer_theme", theme);
     localStorage.setItem("yascareer_dir", dir);
@@ -355,10 +351,10 @@ async function loadJobs() {
           <span class="pill"><span class="dot"></span>${esc(scoreText)}</span>
         </div>
         <div class="job-actions">
-          <button class="btn-secondary" data-action="details" type="button">Details &amp; score</button>
-          <button class="btn-secondary" data-action="shortlist" type="button">${job.shortlisted ? "Shortlisted" : "Shortlist"}</button>
-          <button class="btn-secondary" data-action="save" type="button">${job.saved ? "Saved" : "Save"}</button>
-          <button class="btn-secondary" data-action="draft" type="button">Draft application</button>
+          <button class="btn-secondary" data-action="details" type="button"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8v.01"/></svg>Details &amp; score</button>
+          <button class="btn-secondary" data-action="shortlist" type="button"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="m5 12 4.5 4.5L19 7"/></svg>${job.shortlisted ? "Shortlisted" : "Shortlist"}</button>
+          <button class="btn-secondary" data-action="save" type="button"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M7 4h10a1 1 0 0 1 1 1v15l-6-4-6 4V5a1 1 0 0 1 1-1Z"/></svg>${job.saved ? "Saved" : "Save"}</button>
+          <button class="btn-secondary" data-action="draft" type="button"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M7 3h7l5 5v13a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1Z"/><path d="M14 3v5h5"/></svg>Draft application</button>
           <a class="btn-ghost" href="${safeHref(job.canonical_url)}" target="_blank" rel="noopener noreferrer">Open source</a>
         </div>
       `;
@@ -866,12 +862,6 @@ document.addEventListener("DOMContentLoaded", async () => {
     await persistSettings({ theme: next }).catch(() => {});
   });
 
-  document.getElementById("dirToggle").addEventListener("click", async () => {
-    const next = document.documentElement.getAttribute("dir") === "ltr" ? "rtl" : "ltr";
-    applyThemeAndDir(document.documentElement.getAttribute("data-theme") || "dark", next);
-    await persistSettings({ dir: next }).catch(() => {});
-  });
-
   document.getElementById("onboardProfileBtn").addEventListener("click", () => {
     switchView("profile");
   });
@@ -1049,7 +1039,6 @@ document.addEventListener("DOMContentLoaded", async () => {
     try {
       await persistSettings({
         theme: document.getElementById("setTheme").value,
-        dir: document.getElementById("setDir").value,
         default_sync_limit: Number(document.getElementById("setSyncLimit").value || 25),
         auto_score_on_sync: document.getElementById("setAutoScore").value === "true",
         browser_engine: document.getElementById("setBrowserEngine").value,
@@ -1123,3 +1112,94 @@ document.addEventListener("DOMContentLoaded", async () => {
     setStatus("jobsStatus", "Data unavailable: the local server could not be reached.", true);
   }
 });
+
+// ---- Updates (server talks to GitHub; the page only calls /api/update/*) ----
+const UPDATE_MESSAGES = {
+  private: "Updates unavailable: repository is private, add an access token below.",
+  offline: "Could not reach GitHub. Try again later.",
+  up_to_date: "You are on the latest version.",
+  skipped: "You skipped the available version.",
+};
+
+async function initUpdates() {
+  const $ = (id) => document.getElementById(id);
+  if (!$("updCheckBtn")) return;
+  const dlg = $("updateDialog");
+  let offered = null;
+  const post = (path, body) => api(path, {
+    method: body === undefined ? "POST" : "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const offer = (info) => {
+    offered = info.latest;
+    $("updTitle").textContent = "Update available";
+    $("updVersions").textContent = `YasCareer ${info.current} \u2192 ${info.latest}`;
+    $("updNotes").textContent = info.notes || "No release notes.";
+    $("updDialogStatus").textContent = "";
+    if (typeof dlg.showModal === "function" && !dlg.open) dlg.showModal();
+  };
+  const refresh = async () => {
+    const st = await api("/api/update/status");
+    $("updCurrent").textContent = st.current;
+    $("updAuto").checked = st.update_auto_check;
+    $("updBeta").checked = st.update_beta_channel;
+    $("updRollbackBtn").hidden = !st.pending;
+    if (st.pending) {
+      setStatus("updStatus", `Update to ${st.pending.to} did not complete. You can restore the data backup.`, true);
+    }
+    return st;
+  };
+  const check = async (manual) => {
+    const info = await api(`/api/update/check?manual=${manual}`, { method: "POST" });
+    if (info.status === "available") {
+      offer(info);
+      if (manual) setStatus("updStatus", `Version ${info.latest} is available.`);
+    } else if (manual) {
+      setStatus("updStatus", UPDATE_MESSAGES[info.status] || "No update.", info.status === "private" || info.status === "offline");
+    }
+  };
+  $("updCheckBtn").addEventListener("click", () => check(true).catch((e) => setStatus("updStatus", e.message, true)));
+  for (const [id, key] of [["updAuto", "update_auto_check"], ["updBeta", "update_beta_channel"]]) {
+    $(id).addEventListener("change", () => post("/api/update/prefs", { [key]: $(id).checked }).catch((e) => setStatus("updStatus", e.message, true)));
+  }
+  $("updTokenSave").addEventListener("click", async () => {
+    try {
+      await post("/api/update/token", { token: $("updToken").value });
+      $("updToken").value = "";
+      setStatus("updStatus", "Token saved on this device.");
+    } catch (e) { setStatus("updStatus", e.message, true); }
+  });
+  $("updTokenClear").addEventListener("click", async () => {
+    await post("/api/update/token", { token: null });
+    setStatus("updStatus", "Token removed.");
+  });
+  $("updRollbackBtn").addEventListener("click", async () => {
+    try {
+      const r = await api("/api/update/rollback", { method: "POST" });
+      setStatus("updStatus", `Data restored. To go back to the old version run: ${r.reinstall}`);
+      $("updRollbackBtn").hidden = true;
+    } catch (e) { setStatus("updStatus", e.message, true); }
+  });
+  $("updLater").addEventListener("click", () => dlg.close());
+  $("updSkip").addEventListener("click", async () => {
+    await post("/api/update/skip", { version: offered }).catch(() => {});
+    dlg.close();
+  });
+  $("updNow").addEventListener("click", async () => {
+    $("updNow").disabled = true;
+    setStatus("updDialogStatus", "Downloading and verifying\u2026");
+    try {
+      const r = await api("/api/update/apply", { method: "POST" });
+      setStatus("updDialogStatus", `Installed ${r.to}. Restart YasCareer to finish. Your data was not changed.`);
+    } catch (e) {
+      setStatus("updDialogStatus", e.message, true);
+      $("updNow").disabled = false;
+    }
+  });
+  try {
+    await refresh();
+    await check(false); // silent unless an update is available; the server rate-limits to once per 24 h
+  } catch (_) { /* offline or server down: stay quiet */ }
+}
+document.addEventListener("DOMContentLoaded", initUpdates);
