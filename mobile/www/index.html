@@ -1,0 +1,10 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>YasCareer</title>
+<body style="padding-top:env(safe-area-inset-top);font-family:system-ui;margin:2rem;background:#181B21;color:#F5F2EB">
+<h2>YasCareer</h2><p>Server address (your YasCareer desktop/server):</p>
+<input id=u placeholder="http://192.168.1.10:8780" style="width:100%;padding:.6rem;font-size:1rem">
+<p><button id=go style="padding:.6rem 1rem;font-size:1rem">Connect</button></p>
+<script>
+const k="yc_server",u=document.getElementById("u");try{u.value=localStorage.getItem(k)||""}catch(e){}
+document.getElementById("go").onclick=()=>{let v=u.value.trim();if(!/^https?:\/\//.test(v))v="http://"+v;try{localStorage.setItem(k,v)}catch(e){}location.href=v};
+</script>

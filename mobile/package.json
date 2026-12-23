@@ -1,0 +1,17 @@
+{
+  "name": "yascareer-mobile",
+  "version": "1.0.0",
+  "description": "YasCareer Android/iOS shell (Capacitor): connects to a YasCareer server",
+  "scripts": {
+    "sync": "cap sync"
+  },
+  "license": "MIT",
+  "type": "commonjs",
+  "dependencies": {
+    "@capacitor/android": "^9.2.1",
+    "@capacitor/cli": "^9.2.1",
+    "@capacitor/core": "^9.2.1",
+    "@capacitor/ios": "^9.2.1"
+  },
+  "private": true
+}
