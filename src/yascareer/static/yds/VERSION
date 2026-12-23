@@ -1,2 +1,2 @@
-@yasora/design-system v0.4.0 (tag v0.4.0, commit f49689c; code d73cbde)
-Vendored: dist/css/tokens.css, src/css/base.css, src/css/products.css, Inter latin subsets. Components not used (app keeps own classes).
+@yasora/design-system v0.5.0 (local branch feat/v0.5.0-memora-pill-nav, commit 169a708, code b7a983f; unpushed, untagged)
+Vendored: dist/css/tokens.css (new: lilac accent #bdb4ea dark / #5b4bc4 light, radius.card/control, nav tokens). base.css, products.css and the Inter latin fonts.css are unchanged from v0.4.0 (v0.5.0 fonts.css lists ~30 script fonts that are not vendored). Components not used. YasCareer takes the default lilac accent, so html has no data-product attribute.

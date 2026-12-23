@@ -1,4 +1,4 @@
-"""WCAG AA contrast for vendored Yasora design-system v0.4.0 tokens (dark + light, YasCareer)."""
+"""WCAG AA contrast for vendored Yasora design-system v0.4.0 tokens (dark + light, default lilac accent)."""
 import re
 from pathlib import Path
 
@@ -31,15 +31,13 @@ def test_tokens_meet_aa(theme, sel):
     t = _vars((YDS / "tokens.css").read_text(), sel)
     if theme == "dark":  # app-level navy-grey override (owner reference)
         t.update(_vars((YDS.parent / "styles.css").read_text(), '[data-theme="dark"]'))
-    prod = (YDS / "products.css").read_text()
-    pat = (
-        r'\[data-product="yascareer"\]'
-        if theme == "dark"
-        else r'\[data-theme="light"\]\[data-product="yascareer"\]'
-    )
-    m = re.search(pat + r"[^{]*\{([^}]*)\}", prod)
-    t.update(dict(re.findall(r"(--[\w-]+):\s*(#[0-9a-fA-F]{6})", m.group(1))))
     for fg in ("text", "text-secondary", "text-muted", "accent", "ok", "warn", "err"):
         for bg in ("bg", "surface"):
             assert _ratio(t[f"--yas-color-{fg}"], t[f"--yas-color-{bg}"]) >= 4.5, (theme, fg, bg)
     assert _ratio(t["--yas-color-accent-ink"], t["--yas-color-accent"]) >= 4.5
+
+
+def test_accent_is_yasmemora_lilac():
+    css = (YDS / "tokens.css").read_text()
+    assert "--yas-color-accent: #bdb4ea" in css and "--yas-color-accent: #5b4bc4" in css
+    assert 'data-product' not in (YDS.parent / "index.html").read_text()
