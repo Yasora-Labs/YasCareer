@@ -26,7 +26,7 @@ def test_page_matches_yasmemora_scale():
     assert re.search(r"--radius: 28px", CSS)
     assert "font-size: 32px" in _block(CSS, "\nh1 {")
     assert "max-width: 1120px" in _block(CSS, ".app-shell {")
-    assert "#101116" in CSS  # navy-grey Midnight neutral from the owner reference
+    assert "#180a12" in CSS  # navy-grey Midnight neutral from the owner reference
 
 
 def test_reduced_motion_is_honoured_and_app_css_adds_no_motion():

@@ -17,18 +17,18 @@
   --radius: 28px;
   --shadow: none;
 }
-/* Owner reference (YasMemora, measured from its screenshot): navy-grey Midnight neutrals in dark mode.
+/* Owner reference (YasMemora, measured from its screenshot): wine neutrals taken from the YasCareer logo tile in dark mode.
    Dark only: the light theme keeps the DS tokens. */
 [data-theme="dark"] {
-  --yas-color-bg: #101116;
-  --yas-color-surface: #15161c;
-  --yas-color-surface-raised: #1d1e26;
+  --yas-color-bg: #180a12;
+  --yas-color-surface: #221019;
+  --yas-color-surface-raised: #311825;
   --yas-color-border: #ffffff1a;
-  --yas-color-glass-subtle: #16181f99;
-  --yas-color-glass-balanced: #16181fcc;
-  --yas-color-glass-strong: #16181fe8;
-  --yas-color-glass-solid: #15161c;
-  --yas-color-glass-edge: #ffffff24;
+  --yas-color-glass-subtle: #28121e99;
+  --yas-color-glass-balanced: #28121ecc;
+  --yas-color-glass-strong: #28121ee8;
+  --yas-color-glass-solid: #221019;
+  --yas-color-glass-edge: #f5a3d32e;
 }
 *,
 *::before,
