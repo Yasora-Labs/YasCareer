@@ -7,20 +7,21 @@ from pathlib import Path
 import httpx
 import pytest
 
-from yascareer import updater
+from yascareer import __version__, updater
 from yascareer.db import connect, run_migrations, seed_defaults
 
 REPO = updater.UPDATE_REPO
-BASE = f"https://github.com/{REPO}/releases/download/v0.2.0"
+NEXT_VER = "9.9.0"
+BASE = f"https://github.com/{REPO}/releases/download/v{NEXT_VER}"
 WHEEL = b"fake-wheel-bytes"
-WNAME = "yascareer-0.2.0-py3-none-any.whl"
+WNAME = f"yascareer-{NEXT_VER}-py3-none-any.whl"
 
 
 def _sums(data=WHEEL):
     return f"{hashlib.sha256(data).hexdigest()}  {WNAME}\n".encode()
 
 
-def _release(tag="v0.2.0", **kw):
+def _release(tag=f"v{NEXT_VER}", **kw):
     return {
         "tag_name": tag,
         "draft": False,
@@ -68,7 +69,11 @@ def test_available_and_generic_headers(env):
     res = updater.check_for_updates(
         conn, db, client=_client({"/releases/latest": _release()}, seen)
     )
-    assert res["status"] == "available" and res["latest"] == "0.2.0" and res["current"] == "0.1.2"
+    assert (
+        res["status"] == "available"
+        and res["latest"] == NEXT_VER
+        and res["current"] == __version__
+    )
     h = seen[0].headers
     assert h["user-agent"] == "yasora-updater" and "authorization" not in h and not seen[0].content
 
@@ -136,25 +141,25 @@ def test_offline_is_silent(env):
 def test_prerelease_ignored_unless_beta(env):
     conn, db = env
     rels = [
-        _release("v0.3.0-beta.1", prerelease=True),
-        _release("v0.2.0"),
-        _release("v0.4.0", draft=True),
+        _release("v9.10.0-beta.1", prerelease=True),
+        _release(f"v{NEXT_VER}"),
+        _release("v9.11.0", draft=True),
     ]
     c = _client(
         {
             "/releases?per_page=10": httpx.Response(200, json=rels),
-            "/releases/latest": _release("v0.2.0"),
+            "/releases/latest": _release(f"v{NEXT_VER}"),
         }
     )
-    assert updater.check_for_updates(conn, db, client=c, manual=True)["latest"] == "0.2.0"
+    assert updater.check_for_updates(conn, db, client=c, manual=True)["latest"] == NEXT_VER
     updater.set_prefs(conn, {"update_beta_channel": True})
-    assert updater.check_for_updates(conn, db, client=c, manual=True)["latest"] == "0.3.0-beta.1"
+    assert updater.check_for_updates(conn, db, client=c, manual=True)["latest"] == "9.10.0-beta.1"
 
 
 def test_skip_version(env):
     conn, db = env
     c = _client({"/releases/latest": _release()})
-    updater.skip_version(conn, "0.2.0")
+    updater.skip_version(conn, NEXT_VER)
     assert (
         updater.check_for_updates(
             conn, db, client=c, manual=False, now=datetime(2030, 1, 1, tzinfo=timezone.utc)
@@ -188,15 +193,16 @@ def test_apply_installs_preserves_data_and_keeps_backup(env):
     conn.commit()
     installed = []
     out = updater.apply_update(conn, db, client=_client(_apply_routes()), install=installed.append)
-    assert out["to"] == "0.2.0" and out["restart_required"] and installed[0].name == WNAME
+    assert out["to"] == NEXT_VER and out["restart_required"] and installed[0].name == WNAME
     assert conn.execute("SELECT display_name FROM profiles").fetchone()[0] == "Keep Me"
-    backup = db.parent / "update-backup" / "pre-update-0.2.0.db"
+    backup = db.parent / "update-backup" / f"pre-update-{NEXT_VER}.db"
     assert backup.exists()
     # new version failed to start: pending stays, backup kept; successful start removes it
     assert (
-        updater.finish_pending_update(conn, installed="0.1.0")["to"] == "0.2.0" and backup.exists()
+        updater.finish_pending_update(conn, installed=__version__)["to"] == NEXT_VER
+        and backup.exists()
     )
-    assert updater.finish_pending_update(conn, installed="0.2.0") is None and not backup.exists()
+    assert updater.finish_pending_update(conn, installed=NEXT_VER) is None and not backup.exists()
 
 
 def test_apply_refuses_checksum_mismatch_and_never_installs(env):
@@ -230,7 +236,7 @@ def test_rollback_restores_data(env):
     conn.commit()
     out = updater.rollback_data(conn, db)
     assert conn.execute("SELECT display_name FROM profiles").fetchone()[0] == "Before"
-    assert out["reinstall"] == "pip install yascareer==0.1.2"
+    assert out["reinstall"] == f"pip install yascareer=={__version__}"
 
 
 def test_api_status_and_private_message(monkeypatch, tmp_path):
@@ -248,7 +254,7 @@ def test_api_status_and_private_message(monkeypatch, tmp_path):
     with TestClient(create_app(tmp_path / "a.db")) as c:
         st = c.get("/api/update/status").json()
         assert (
-            st["current"] == "0.1.2"
+            st["current"] == __version__
             and st["has_token"] is False
             and st["update_auto_check"] is True
         )
