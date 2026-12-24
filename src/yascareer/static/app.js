@@ -346,6 +346,104 @@ async function refreshStats() {
   return s;
 }
 
+async function loadAnalytics() {
+  const funnelEl = document.getElementById("analyticsFunnel");
+  const srcEl = document.getElementById("analyticsBySource");
+  const ctyEl = document.getElementById("analyticsByCountry");
+  const gapsEl = document.getElementById("analyticsMissingSkills");
+  if (!funnelEl) return;
+  try {
+    const data = await api("/api/analytics");
+    const f = data.funnel || {};
+    const base = Math.max(1, Number(f.discovered || 0));
+    const stages = [
+      ["Discovered", f.discovered || 0, 100],
+      ["Shortlisted", f.shortlisted || 0, f.shortlist_rate || 0],
+      ["Applied", f.applied || 0, f.apply_rate || 0],
+      ["Confirmed Sent", f.confirmed_sent || 0, Math.round(((f.confirmed_sent || 0) / base) * 100)],
+      ["Interviewing", f.interviewing || 0, f.interview_rate || 0],
+      ["Offers", f.offers || 0, f.offer_rate || 0],
+    ];
+    funnelEl.replaceChildren();
+    for (const [label, count, pct] of stages) {
+      const item = document.createElement("div");
+      item.className = "breakdown-item";
+      const head = document.createElement("div");
+      head.className = "breakdown-head";
+      const sp = document.createElement("span");
+      sp.textContent = label;
+      const st = document.createElement("strong");
+      st.textContent = `${count} (${pct}%)`;
+      head.append(sp, st);
+      const meter = document.createElement("div");
+      meter.className = "meter";
+      const fill = document.createElement("div");
+      fill.className = `meter-fill tier-${pct >= 40 ? "ok" : pct >= 15 ? "warn" : "err"}`;
+      fill.style.width = `${Math.max(0, Math.min(100, Number(pct) || 0))}%`;
+      meter.appendChild(fill);
+      item.append(head, meter);
+      funnelEl.appendChild(item);
+    }
+
+    if (srcEl) {
+      srcEl.replaceChildren();
+      const rows = data.by_source || [];
+      if (!rows.length) {
+        const p = document.createElement("p");
+        p.className = "muted";
+        p.textContent = "No source data yet.";
+        srcEl.appendChild(p);
+      } else {
+        for (const r of rows.slice(0, 6)) {
+          const line = document.createElement("div");
+          line.className = "muted";
+          const avg = r.avg_score != null ? ` · avg ${r.avg_score}%` : "";
+          line.textContent = `${r.source}: ${r.jobs} jobs${avg} · ${r.applications} apps · ${r.response_rate}% resp`;
+          srcEl.appendChild(line);
+        }
+      }
+    }
+
+    if (ctyEl) {
+      ctyEl.replaceChildren();
+      const rows = data.by_country || [];
+      if (!rows.length) {
+        const p = document.createElement("p");
+        p.className = "muted";
+        p.textContent = "No country data yet.";
+        ctyEl.appendChild(p);
+      } else {
+        for (const r of rows.slice(0, 6)) {
+          const line = document.createElement("div");
+          line.className = "muted";
+          const avg = r.avg_score != null ? ` · avg ${r.avg_score}%` : "";
+          line.textContent = `${r.country}: ${r.jobs} jobs${avg} · ${r.applications} apps · ${r.offers} offers`;
+          ctyEl.appendChild(line);
+        }
+      }
+    }
+
+    if (gapsEl) {
+      gapsEl.replaceChildren();
+      const gaps = data.top_missing_skills || [];
+      if (gaps.length) {
+        const lbl = document.createElement("span");
+        lbl.className = "muted";
+        lbl.textContent = "Top skill gaps:";
+        gapsEl.appendChild(lbl);
+        for (const g of gaps.slice(0, 8)) {
+          const pill = document.createElement("span");
+          pill.className = g.shortlisted_count > 0 ? "pill pill-warn" : "pill";
+          pill.textContent = `${g.skill} (${g.count})`;
+          gapsEl.appendChild(pill);
+        }
+      }
+    }
+  } catch {
+    // ignore
+  }
+}
+
 async function openInterviewPrepDialog(jobId, applicationId = null) {
   const dialog = document.getElementById("detailDialog");
   const titleEl = document.getElementById("dialogTitle");
@@ -604,7 +702,7 @@ function openJobDialog(job) {
       clPre.className = "preview-box";
       clPre.textContent = appObj.cover_letter_draft || "";
       tailorPreview.append(dlRow, clPre);
-      await Promise.all([loadCvRevisions(), loadApplications(), refreshStats(), loadNotifications()]);
+      await Promise.all([loadCvRevisions(), loadApplications(), loadAnalytics(), refreshStats(), loadNotifications()]);
     } catch (err) {
       tailorStatus.textContent = `Prepare failed: ${err.message}`;
       tailorStatus.classList.add("text-err");
@@ -799,7 +897,7 @@ async function loadJobs() {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({}),
         });
-        await Promise.all([loadApplications(), loadCvRevisions(), refreshStats(), loadNotifications()]);
+        await Promise.all([loadApplications(), loadAnalytics(), loadCvRevisions(), refreshStats(), loadNotifications()]);
         switchView("applications");
       });
       card.querySelector('[data-action="dismiss"]').addEventListener("click", async () => {
@@ -1456,7 +1554,7 @@ async function loadAutoApply() {
               "autoApplyStatus",
               `Run #${run.id}: confirmed ${res.receipts.length} application(s).`
             );
-            await Promise.all([loadAutoApply(), loadApplications(), refreshStats(), loadNotifications()]);
+            await Promise.all([loadAutoApply(), loadApplications(), loadAnalytics(), refreshStats(), loadNotifications()]);
           } catch (err) {
             setStatus("autoApplyStatus", `Confirmation failed: ${err.message}`, true);
           }
@@ -1859,7 +1957,7 @@ async function loadApplications() {
         });
         statusEl.textContent = "Tracking saved.";
         statusEl.classList.remove("text-err");
-        await loadApplications();
+        await Promise.all([loadApplications(), loadAnalytics()]);
       } catch (err) {
         statusEl.textContent = err.message;
         statusEl.classList.add("text-err");
@@ -1920,7 +2018,7 @@ async function loadApplications() {
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ confirmed_by_user: true, confirmation_phrase: phrase }),
           });
-          await Promise.all([loadApplications(), refreshStats()]);
+          await Promise.all([loadApplications(), loadAnalytics(), refreshStats()]);
         } catch (err) {
           statusEl.textContent = err.message;
           statusEl.classList.add("text-err");
@@ -1962,7 +2060,10 @@ function switchView(view) {
     loadCvRevisions();
     loadCvStudio();
   }
-  if (view === "applications") loadAutoApply();
+  if (view === "applications") {
+    loadAnalytics();
+    loadAutoApply();
+  }
   if (view === "sources") loadAutopilot();
   if (view === "settings") loadBlockedCompanies();
   document.getElementById("pageTitle").textContent = titles[view] || "YasCareer";
@@ -2087,7 +2188,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     try {
       const res = await api("/api/demo/load", { method: "POST" });
       setStatus("onboardingStatus", `Loaded ${res.inserted} synthetic demo jobs.`);
-      await Promise.all([loadProfile(), loadJobs(), refreshStats(), loadDigest()]);
+      await Promise.all([loadProfile(), loadJobs(), loadAnalytics(), refreshStats(), loadDigest()]);
     } catch (err) {
       setStatus("onboardingStatus", `Demo load failed: ${err.message}`, true);
     }
@@ -2101,6 +2202,8 @@ document.addEventListener("DOMContentLoaded", async () => {
     document.getElementById("onboardingCard").hidden = true;
     await persistSettings({ onboarding_dismissed: true }).catch(() => {});
   });
+
+  document.getElementById("refreshAnalyticsBtn")?.addEventListener("click", () => loadAnalytics());
 
   document.getElementById("markAllReadBtn")?.addEventListener("click", async () => {
     await api("/api/notifications/read-all", { method: "POST" });
@@ -2117,6 +2220,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         loadDigest(),
         loadAutoApply(),
         loadApplications(),
+        loadAnalytics(),
         loadNotifications(),
         refreshStats(),
       ]);
@@ -2504,6 +2608,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       await Promise.all([
         loadAutoApply(),
         loadApplications(),
+        loadAnalytics(),
         loadCvRevisions(),
         loadNotifications(),
         refreshStats(),
@@ -2690,7 +2795,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       });
       setStatus("ivStatus", "Interview scheduled.");
       document.getElementById("interviewForm").reset();
-      await loadInterviews();
+      await Promise.all([loadInterviews(), loadAnalytics()]);
     } catch (err) {
       setStatus("ivStatus", err.message, true);
     }
@@ -2712,7 +2817,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       });
       setStatus("emStatus", `Classified as: ${res.classification}`);
       document.getElementById("emailImportForm").reset();
-      await loadApplications();
+      await Promise.all([loadApplications(), loadAnalytics()]);
     } catch (err) {
       setStatus("emStatus", err.message, true);
     }
@@ -2780,6 +2885,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         loadJobs(),
         loadDigest(),
         loadApplications(),
+        loadAnalytics(),
         loadInterviews(),
         refreshStats(),
       ]);
@@ -2797,6 +2903,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     loadAutopilot(),
     loadNotifications(),
     loadDigest(),
+    loadAnalytics(),
   ]);
   const results = await Promise.allSettled([
     refreshStats(),
