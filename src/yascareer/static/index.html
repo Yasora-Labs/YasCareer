@@ -285,7 +285,7 @@
             <div class="job-header no-print">
               <div>
                 <h2>Visual CV Studio (Live A4 Preview)</h2>
-                <p class="muted">Add a photo (upload or webcam), arrange sections across 1 or 2 columns, pick SVG icons, and export either a Visual A4 PDF or a single-column ATS PDF/DOCX.</p>
+                <p class="muted">Add a photo (upload or webcam), pick typography &amp; density presets, arrange sections across 1 or 2 columns with SVG icons, and export matching Visual A4 CVs &amp; Cover Letters alongside ATS PDF/DOCX.</p>
               </div>
               <div class="job-actions">
                 <button id="cvDesignSaveBtn" class="btn-primary" type="button">Save design</button>
@@ -322,6 +322,25 @@
                       <option value="auto">Auto</option>
                       <option value="en">English</option>
                       <option value="de">Deutsch</option>
+                    </select>
+                  </label>
+                </div>
+
+                <div class="row-fields">
+                  <label class="field">
+                    <span>Typography</span>
+                    <select id="cvDesignFont">
+                      <option value="sans">Modern Sans</option>
+                      <option value="serif">Executive Serif</option>
+                      <option value="humanist">Humanist Clean</option>
+                    </select>
+                  </label>
+                  <label class="field">
+                    <span>Density</span>
+                    <select id="cvDesignDensity">
+                      <option value="comfortable">Comfortable</option>
+                      <option value="compact">Compact (fits more)</option>
+                      <option value="spacious">Spacious</option>
                     </select>
                   </label>
                 </div>

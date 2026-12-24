@@ -577,23 +577,29 @@ function openJobDialog(job) {
       dlVis.href = `/api/cv/revisions/${encodeURIComponent(rev.id)}/export.visual.html`;
       dlVis.target = "_blank";
       dlVis.rel = "noopener noreferrer";
-      dlVis.textContent = "Visual A4";
+      dlVis.textContent = "Visual CV (A4)";
+      const dlVisLet = document.createElement("a");
+      dlVisLet.className = "btn-secondary";
+      dlVisLet.href = `/api/applications/${encodeURIComponent(appObj.id)}/cover-letter.visual.html`;
+      dlVisLet.target = "_blank";
+      dlVisLet.rel = "noopener noreferrer";
+      dlVisLet.textContent = "Visual Letter (A4)";
       const dlPdf = document.createElement("a");
       dlPdf.className = "btn-secondary";
       dlPdf.href = `/api/cv/revisions/${encodeURIComponent(rev.id)}/export.pdf`;
       dlPdf.setAttribute("download", `yascareer-cv-revision-${rev.id}.pdf`);
-      dlPdf.textContent = "Download CV (PDF)";
+      dlPdf.textContent = "CV (PDF)";
       const dlDocx = document.createElement("a");
       dlDocx.className = "btn-secondary";
       dlDocx.href = `/api/cv/revisions/${encodeURIComponent(rev.id)}/export.docx`;
       dlDocx.setAttribute("download", `yascareer-cv-revision-${rev.id}.docx`);
-      dlDocx.textContent = "Download CV (DOCX)";
+      dlDocx.textContent = "CV (DOCX)";
       const dlMd = document.createElement("a");
       dlMd.className = "btn-ghost";
       dlMd.href = `/api/applications/${encodeURIComponent(appObj.id)}/export`;
       dlMd.setAttribute("target", "_blank");
       dlMd.textContent = "Export Full Pack (Markdown)";
-      dlRow.append(dlVis, dlPdf, dlDocx, dlMd);
+      dlRow.append(dlVis, dlVisLet, dlPdf, dlDocx, dlMd);
       const clPre = document.createElement("pre");
       clPre.className = "preview-box";
       clPre.textContent = appObj.cover_letter_draft || "";
@@ -1065,7 +1071,7 @@ function renderCvStudioPreview() {
   }
 
   host.innerHTML = `
-    <article class="cv-sheet cv-layout-${esc(d.layout || "two_column")} cv-accent-${esc(d.accent_theme || "navy")}">
+    <article class="cv-sheet cv-layout-${esc(d.layout || "two_column")} cv-accent-${esc(d.accent_theme || "navy")} cv-font-${esc(d.font_family || "sans")} cv-density-${esc(d.density || "comfortable")}">
       <header class="cv-header">
         ${photoHtml}
         <div class="cv-identity">
@@ -1103,11 +1109,15 @@ async function loadCvStudio() {
     state.cvIcons = meta.icons || [];
     const layoutEl = document.getElementById("cvDesignLayout");
     const accentEl = document.getElementById("cvDesignAccent");
+    const fontEl = document.getElementById("cvDesignFont");
+    const densityEl = document.getElementById("cvDesignDensity");
     const langEl = document.getElementById("cvDesignLang");
     const shapeEl = document.getElementById("cvPhotoShape");
     const showEl = document.getElementById("cvShowPhoto");
     if (layoutEl) layoutEl.value = meta.design.layout || "two_column";
     if (accentEl) accentEl.value = meta.design.accent_theme || "navy";
+    if (fontEl) fontEl.value = meta.design.font_family || "sans";
+    if (densityEl) densityEl.value = meta.design.density || "comfortable";
     if (langEl) langEl.value = meta.design.language || "auto";
     if (shapeEl) shapeEl.value = meta.design.photo_shape || "circle";
     if (showEl) showEl.checked = Boolean(meta.design.show_photo);
@@ -1350,7 +1360,13 @@ async function renderAutoApplyRunItems(runId, container) {
           vis.href = `/api/applications/${encodeURIComponent(item.application_id)}/export.visual.html`;
           vis.target = "_blank";
           vis.rel = "noopener noreferrer";
-          vis.textContent = "Visual A4";
+          vis.textContent = "Visual CV (A4)";
+          const visLet = document.createElement("a");
+          visLet.className = "btn-secondary";
+          visLet.href = `/api/applications/${encodeURIComponent(item.application_id)}/cover-letter.visual.html`;
+          visLet.target = "_blank";
+          visLet.rel = "noopener noreferrer";
+          visLet.textContent = "Visual Letter (A4)";
           const pdf = document.createElement("a");
           pdf.className = "btn-secondary";
           pdf.href = `/api/applications/${encodeURIComponent(item.application_id)}/export.pdf`;
@@ -1361,7 +1377,7 @@ async function renderAutoApplyRunItems(runId, container) {
           docx.href = `/api/applications/${encodeURIComponent(item.application_id)}/export.docx`;
           docx.setAttribute("download", `yascareer-application-${item.application_id}-cv.docx`);
           docx.textContent = "CV (DOCX)";
-          links.append(vis, pdf, docx);
+          links.append(vis, visLet, pdf, docx);
         }
         if (item.apply_url && /^https?:\/\//i.test(item.apply_url)) {
           const open = document.createElement("a");
@@ -1768,7 +1784,8 @@ async function loadApplications() {
         </div>
         <div class="job-actions">
           <button class="btn-secondary" data-action="interview-prep" type="button">Prepare for interview</button>
-          <a class="btn-secondary" href="/api/applications/${encodeURIComponent(app.id)}/export.visual.html" target="_blank" rel="noopener noreferrer">Visual A4</a>
+          <a class="btn-secondary" href="/api/applications/${encodeURIComponent(app.id)}/export.visual.html" target="_blank" rel="noopener noreferrer">Visual CV (A4)</a>
+          <a class="btn-secondary" href="/api/applications/${encodeURIComponent(app.id)}/cover-letter.visual.html" target="_blank" rel="noopener noreferrer">Visual Letter (A4)</a>
           <a class="btn-secondary" href="/api/applications/${encodeURIComponent(app.id)}/export.pdf" download="yascareer-application-${encodeURIComponent(app.id)}-cv.pdf">CV (PDF)</a>
           <a class="btn-secondary" href="/api/applications/${encodeURIComponent(app.id)}/export.docx" download="yascareer-application-${encodeURIComponent(app.id)}-cv.docx">CV (DOCX)</a>
           <a class="btn-ghost" href="/api/applications/${encodeURIComponent(app.id)}/export" target="_blank">Export Markdown</a>
@@ -2153,6 +2170,16 @@ document.addEventListener("DOMContentLoaded", async () => {
   document.getElementById("cvDesignAccent")?.addEventListener("change", (e) => {
     if (!state.cvDesign) return;
     state.cvDesign.accent_theme = e.target.value;
+    renderCvStudioPreview();
+  });
+  document.getElementById("cvDesignFont")?.addEventListener("change", (e) => {
+    if (!state.cvDesign) return;
+    state.cvDesign.font_family = e.target.value;
+    renderCvStudioPreview();
+  });
+  document.getElementById("cvDesignDensity")?.addEventListener("change", (e) => {
+    if (!state.cvDesign) return;
+    state.cvDesign.density = e.target.value;
     renderCvStudioPreview();
   });
   document.getElementById("cvDesignLang")?.addEventListener("change", (e) => {
