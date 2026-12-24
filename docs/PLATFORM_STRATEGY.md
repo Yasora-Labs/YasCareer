@@ -9,13 +9,15 @@ YasCareer uses **one shared architecture** across all platforms: a local-first P
 
 Browser compatibility alone does **not** constitute native installability. A web UI running in a browser tab is not a native desktop/mobile app or an installable PWA until an explicit `manifest.webmanifest`, service worker, and platform packaging exist and are tested on that target.
 
+Earlier browser results below describe the environment tested at the time. Recheck the target build in Paseo before recording a new result.
+
 ## Platform Evaluation
 
 ### Desktop Platforms (Localhost Service + Browser / Wrapper)
 
 1. **macOS Apple Silicon (arm64)**
    - **Runtime:** Python 3.11+ (`uv` / `.venv`), FastAPI + Uvicorn bound to `127.0.0.1:8780`, SQLite WAL.
-   - **Delivery:** Runs natively via `./run.sh` or `uv run yascareer` and opens in any modern browser or Orca embedded browser.
+   - **Delivery:** Runs natively via `./run.sh` or `uv run yascareer` and opens in a modern browser. Use Paseo’s desktop browser for interactive checks with synthetic data. Keep repeatable browser tests in the project test suite.
    - **Future Native Wrapper (if needed):** Tauri or PyInstaller/Briefcase bundling the Python/SQLite sidecar without rewriting the UI.
    - **Current Status:** `PASS` (verified live on this host).
 
@@ -47,7 +49,7 @@ Browser compatibility alone does **not** constitute native installability. A web
 
 7. **Modern Browser / PWA Wrapper**
    - **Current State:** Responsive CSS grid (`max-width: 900px` and `480px` breakpoints), dark/light themes, RTL/LTR support, offline detection (`navigator.onLine` banner), `manifest.webmanifest`, `sw.js` service worker (shell precache, network-first `/api/*` without caching personal API errors, safe `SKIP_WAITING` lifecycle), geometric jasmine SVG and 192×192 / 512×512 PNG icons, strict CSP/security headers, and an honest `beforeinstallprompt` install readiness control.
-   - **Current Status:** `PASS` locally (manifest, SW registration, cache, dark/light, RTL/LTR, and icons verified in Orca embedded browser and `pytest -v`).
+   - **Previous validation:** `PASS` locally (manifest, SW registration, cache, dark/light, RTL/LTR, and icons verified in Orca embedded browser and `pytest -v`).
 
 ## Platform Acceptance Matrix
 
