@@ -183,9 +183,8 @@ def preview_auto_apply(
     cfg = _merge_config(conn, config_override)
     profile = get_profile(conn)
     jobs = search_jobs(conn, status="active", limit=200)
-    applied_ids = {
-        int(r["job_id"]) for r in conn.execute("SELECT DISTINCT job_id FROM applications").fetchall()
-    }
+    applied_rows = conn.execute("SELECT DISTINCT job_id FROM applications").fetchall()
+    applied_ids = {int(r["job_id"]) for r in applied_rows}
     evaluated = [
         evaluate_job_for_auto_apply(job, profile, cfg, applied_job_ids=applied_ids)
         for job in jobs
