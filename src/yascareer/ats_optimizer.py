@@ -5,40 +5,30 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from yascareer.cv_parser import KNOWN_SKILLS, parse_cv_sections
+from yascareer.cv_parser import (
+    KNOWN_SKILLS,
+    SKILL_ALIASES,
+    canonicalize_skill,
+    parse_cv_sections,
+)
 
 _EXTRA_ATS_KEYWORDS: tuple[str, ...] = (
     "api",
-    "microservices",
-    "agile",
-    "scrum",
     "testing",
-    "security",
     "cloud",
     "devops",
     "sre",
-    "etl",
-    "spark",
-    "airflow",
-    "kafka",
-    "snowflake",
-    "dbt",
-    "c++",
-    "c#",
-    "ruby",
-    "php",
-    "vue",
-    "angular",
-    "svelte",
-    "mongodb",
-    "elasticsearch",
-    "ansible",
-    "helm",
-    "prometheus",
-    "grafana",
-    "pytorch",
-    "tensorflow",
-    "scikit-learn",
+    "observability",
+    "distributed systems",
+    "performance",
+    "scalability",
+    "automation",
+    "containers",
+    "sql optimization",
+    "system design",
+    "code review",
+    "mentoring",
+    "architecture",
 )
 
 _ALL_KEYWORDS: tuple[str, ...] = tuple(dict.fromkeys((*KNOWN_SKILLS, *_EXTRA_ATS_KEYWORDS)))
@@ -56,10 +46,37 @@ _NON_SKILL_TAGS = frozenset(
     }
 )
 
+_NICE_TO_HAVE_RE = re.compile(
+    r"(nice[\s\-]to[\s\-]have|bonus|plus|preferred|desirable|optional|"
+    r"wünschenswert|von vorteil|ideal(?:ly)?)",
+    re.IGNORECASE,
+)
+
+_ACTION_VERBS_RE = re.compile(
+    r"\b(built|designed|implemented|led|architected|developed|optimized|reduced|increased|"
+    r"migrated|automated|scaled|delivered|launched|improved|engineered|maintained|refactored|"
+    r"entwickelt|konzipiert|optimiert|geleitet|aufgebaut|umgesetzt)\b",
+    re.IGNORECASE,
+)
+
+_METRIC_RE = re.compile(r"(\b\d+(?:\.\d+)?\s*(?:%|x|ms|s|k|m|gb|tb|\+|€|\$|eur|usd)\b)", re.I)
+
 
 def _contains_term(text_lower: str, term: str) -> bool:
     pat = r"(?<![a-z0-9])" + re.escape(term) + r"(?![a-z0-9])"
     return bool(re.search(pat, text_lower))
+
+
+def _variants_for_skill(canonical: str) -> tuple[str, ...]:
+    variants = [canonical]
+    for alias, target in SKILL_ALIASES.items():
+        if target == canonical:
+            variants.append(alias)
+    return tuple(variants)
+
+
+def _contains_canonical(text_lower: str, canonical: str) -> bool:
+    return any(_contains_term(text_lower, v) for v in _variants_for_skill(canonical))
 
 
 def extract_job_keywords(job: dict[str, Any]) -> list[str]:
@@ -72,7 +89,7 @@ def extract_job_keywords(job: dict[str, Any]) -> list[str]:
     seen: set[str] = set()
 
     for raw_req in job.get("requirements") or []:
-        tok = str(raw_req).strip().lower()
+        tok = canonicalize_skill(str(raw_req))
         if not tok or len(tok) > 40 or tok in _NON_SKILL_TAGS or tok in seen:
             continue
         seen.add(tok)
@@ -81,11 +98,36 @@ def extract_job_keywords(job: dict[str, Any]) -> list[str]:
     for kw in _ALL_KEYWORDS:
         if kw in seen:
             continue
-        if _contains_term(combined_lower, kw):
+        if _contains_canonical(combined_lower, kw):
             seen.add(kw)
             found.append(kw)
 
     return found
+
+
+def classify_job_keywords(
+    job: dict[str, Any], keywords: list[str]
+) -> tuple[list[str], list[str]]:
+    """Split extracted job keywords into (must_have, nice_to_have) deterministically."""
+    title_lower = str(job.get("title") or "").lower()
+    req_set = {canonicalize_skill(str(r)) for r in (job.get("requirements") or [])}
+    desc = str(job.get("description") or "")
+    sentences = [s.strip() for s in re.split(r"[\n\.\!\?]+", desc) if s.strip()]
+
+    nice_sentences = [s.lower() for s in sentences if _NICE_TO_HAVE_RE.search(s)]
+    core_sentences = [s.lower() for s in sentences if not _NICE_TO_HAVE_RE.search(s)]
+
+    must_have: list[str] = []
+    nice_to_have: list[str] = []
+    for kw in keywords:
+        in_title_or_req = kw in req_set or _contains_canonical(title_lower, kw)
+        in_core = any(_contains_canonical(s, kw) for s in core_sentences)
+        in_nice = any(_contains_canonical(s, kw) for s in nice_sentences)
+        if in_nice and not in_title_or_req and not in_core:
+            nice_to_have.append(kw)
+        else:
+            must_have.append(kw)
+    return must_have, nice_to_have
 
 
 def find_cv_evidence(
@@ -119,11 +161,11 @@ def find_cv_evidence(
     for skill in skills:
         if len(evidence) >= max_items:
             break
-        sk_lower = skill.lower()
+        canon = canonicalize_skill(skill)
         for ln in unique_lines:
-            if _contains_term(ln.lower(), sk_lower):
+            if _contains_canonical(ln.lower(), canon):
                 snippet = ln if len(ln) <= 180 else ln[:177] + "..."
-                evidence.append({"skill": sk_lower, "snippet": snippet})
+                evidence.append({"skill": canon, "snippet": snippet})
                 break
     return evidence
 
@@ -146,6 +188,24 @@ def _run_layout_and_section_checks(
                 "CV content is available for ATS screening."
                 if has_text
                 else "No CV text or sections found. Upload a PDF/DOCX/TXT CV first."
+            ),
+        }
+    )
+
+    contact_blob = " ".join(str(c) for c in (sections.get("contact") or [])) + " " + cv_text[:400]
+    has_contact = bool(
+        re.search(r"[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}", contact_blob)
+        or re.search(r"(github\.com|linkedin\.com)", contact_blob, re.I)
+    )
+    checks.append(
+        {
+            "check": "contact_info_present",
+            "passed": has_contact,
+            "severity": "low",
+            "message": (
+                "Contact details detected in CV header."
+                if has_contact
+                else "Add an email address or portfolio link in the CV header."
             ),
         }
     )
@@ -194,6 +254,24 @@ def _run_layout_and_section_checks(
                 "Education section detected."
                 if has_education
                 else "Consider adding a standard 'Education' heading if applicable."
+            ),
+        }
+    )
+
+    exp_lines = [str(x) for x in (sections.get("experience") or []) if str(x).strip()]
+    exp_blob = "\n".join(exp_lines) if exp_lines else cv_text
+    has_action_or_metric = bool(
+        _ACTION_VERBS_RE.search(exp_blob) or _METRIC_RE.search(exp_blob)
+    )
+    checks.append(
+        {
+            "check": "experience_impact_metrics",
+            "passed": has_action_or_metric,
+            "severity": "low",
+            "message": (
+                "Experience bullets include action verbs or measurable outcomes."
+                if has_action_or_metric
+                else "Strengthen experience bullets with concrete action verbs and metrics."
             ),
         }
     )
@@ -275,11 +353,13 @@ def audit_cv_for_job(
     meta = layout_meta if layout_meta is not None else (profile.get("cv_layout_meta") or {})
 
     job_keywords = extract_job_keywords(job)
+    must_have, nice_to_have = classify_job_keywords(job, job_keywords)
+
     profile_skills = {
-        str(s).strip().lower() for s in (profile.get("skills") or []) if str(s).strip()
+        canonicalize_skill(str(s)) for s in (profile.get("skills") or []) if str(s).strip()
     }
     section_skills = {
-        str(s).strip().lower() for s in (sections.get("skills") or []) if str(s).strip()
+        canonicalize_skill(str(s)) for s in (sections.get("skills") or []) if str(s).strip()
     }
     candidate_skills = profile_skills | section_skills
     text_lower = effective_text.lower()
@@ -287,10 +367,14 @@ def audit_cv_for_job(
     matched_skills: list[str] = []
     missing_skills: list[str] = []
     for kw in job_keywords:
-        if kw in candidate_skills or (text_lower and _contains_term(text_lower, kw)):
+        if kw in candidate_skills or (text_lower and _contains_canonical(text_lower, kw)):
             matched_skills.append(kw)
         else:
             missing_skills.append(kw)
+
+    matched_set = set(matched_skills)
+    missing_must_have = [kw for kw in must_have if kw not in matched_set]
+    missing_nice_to_have = [kw for kw in nice_to_have if kw not in matched_set]
 
     if job_keywords:
         keyword_match_percent = round((len(matched_skills) / len(job_keywords)) * 100.0, 1)
@@ -358,11 +442,17 @@ def audit_cv_for_job(
             + ", ".join(matched_skills[:6])
             + "."
         )
-    if missing_skills:
+    if missing_must_have:
         recommendations.append(
-            "Role mentions skills not found in your CV ("
-            + ", ".join(missing_skills[:6])
+            "Core role keywords not found in your CV ("
+            + ", ".join(missing_must_have[:6])
             + "). Only add those you genuinely have experience with."
+        )
+    elif missing_skills:
+        recommendations.append(
+            "Optional/nice-to-have keywords not found in your CV ("
+            + ", ".join(missing_skills[:6])
+            + ")."
         )
     for chk in ats_checks:
         if not chk["passed"]:
@@ -372,8 +462,12 @@ def audit_cv_for_job(
         "ats_score": ats_score,
         "keyword_match_percent": keyword_match_percent,
         "job_keywords": job_keywords,
+        "must_have_keywords": must_have,
+        "nice_to_have_keywords": nice_to_have,
         "matched_skills": matched_skills,
         "missing_skills": missing_skills,
+        "missing_must_have": missing_must_have,
+        "missing_nice_to_have": missing_nice_to_have,
         "ats_checks": ats_checks,
         "eligibility": {
             "language_ok": language_ok,
