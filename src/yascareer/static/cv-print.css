@@ -1,0 +1,200 @@
+/* Standalone A4 Print & Visual CV stylesheet (CSP-compliant, zero external fonts). */
+@page {
+  size: A4;
+  margin: 12mm;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+.cv-print-body {
+  margin: 0;
+  padding: 24px;
+  background: #e9ecf1;
+  color: #161b22;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.cv-sheet {
+  --cv-accent: #1d3557;
+  --cv-accent-soft: #edf2f8;
+  --cv-ink: #161b22;
+  --cv-muted: #4b5563;
+  --cv-line: #d8dee6;
+  width: 210mm;
+  min-height: 297mm;
+  margin: 0 auto;
+  background: #ffffff;
+  color: var(--cv-ink);
+  padding: 18mm 16mm;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.14);
+}
+
+.cv-accent-navy {
+  --cv-accent: #1d3557;
+  --cv-accent-soft: #edf2f8;
+}
+
+.cv-accent-emerald {
+  --cv-accent: #135d4b;
+  --cv-accent-soft: #ebf6f2;
+}
+
+.cv-accent-burgundy {
+  --cv-accent: #6e2236;
+  --cv-accent-soft: #f7edf0;
+}
+
+.cv-accent-slate {
+  --cv-accent: #334155;
+  --cv-accent-soft: #f1f5f9;
+}
+
+.cv-accent-lilac {
+  --cv-accent: #5b4bc4;
+  --cv-accent-soft: #f1effb;
+}
+
+.cv-header {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  padding-bottom: 14px;
+  border-bottom: 2px solid var(--cv-accent);
+  margin-bottom: 16px;
+}
+
+.cv-photo-wrap {
+  flex-shrink: 0;
+}
+
+.cv-photo {
+  width: 82px;
+  height: 82px;
+  object-fit: cover;
+  border: 2px solid var(--cv-accent);
+  display: block;
+}
+
+.cv-photo-circle {
+  border-radius: 50%;
+}
+
+.cv-photo-rounded {
+  border-radius: 14px;
+}
+
+.cv-photo-square {
+  border-radius: 2px;
+}
+
+.cv-identity h1 {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 700;
+  color: var(--cv-accent);
+  line-height: 1.2;
+}
+
+.cv-headline {
+  margin: 4px 0 0;
+  font-size: 14px;
+  color: var(--cv-muted);
+  font-weight: 500;
+}
+
+.cv-columns {
+  display: grid;
+  grid-template-columns: 62mm minmax(0, 1fr);
+  gap: 18px;
+  align-items: start;
+}
+
+.cv-sidebar {
+  background: var(--cv-accent-soft);
+  padding: 12px 14px;
+  border-radius: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.cv-main,
+.cv-single {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.cv-block h2 {
+  margin: 0 0 6px;
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--cv-accent);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border-bottom: 1px solid var(--cv-line);
+  padding-bottom: 4px;
+}
+
+.cv-icon {
+  display: inline-flex;
+  align-items: center;
+  color: var(--cv-accent);
+}
+
+.cv-block p {
+  margin: 0;
+}
+
+.cv-list,
+.cv-contact-list {
+  margin: 0;
+  padding-inline-start: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.cv-contact-list {
+  list-style: none;
+  padding-inline-start: 0;
+  font-size: 12px;
+}
+
+.cv-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.cv-tag {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--cv-line);
+  background: #ffffff;
+  color: var(--cv-ink);
+  font-size: 11px;
+}
+
+@media print {
+  .cv-print-body {
+    padding: 0;
+    background: #ffffff;
+  }
+  .cv-sheet {
+    width: auto;
+    min-height: auto;
+    margin: 0;
+    padding: 0;
+    box-shadow: none;
+  }
+}
