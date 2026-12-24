@@ -97,7 +97,12 @@ def test_ui_shell_assets_and_new_controls(tmp_path: Path) -> None:
 
         js = client.get("/static/app.js")
         assert js.status_code == 200
-        for fn in ("formatOpenedAt", "formatSkillMatch", "loadAutoApply", "renderAutoApplyRunItems"):
+        for fn in (
+            "formatOpenedAt",
+            "formatSkillMatch",
+            "loadAutoApply",
+            "renderAutoApplyRunItems",
+        ):
             assert fn in js.text
 
 
