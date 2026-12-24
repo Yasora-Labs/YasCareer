@@ -127,12 +127,12 @@ def build_interview_prep_brief(
             f"How would you ramp up quickly on {gap} while leveraging your existing stack?"
         )
     questions.append(
-        f"What are the main architectural and delivery priorities for {company} over the next 6 months?"
+        f"What are the main architectural priorities for {company} over the next 6 months?"
     )
 
     company_checks = [
-        f"Review {company}'s product domain, recent releases, and engineering blog/careers notes.",
-        f"Confirm work-model, compensation band, and language expectations for {role_title}.",
+        f"Review {company}'s product domain, recent releases, and engineering notes.",
+        f"Confirm work-model, salary band, and language expectations for {role_title}.",
         "Prepare 2 concise stories with verified metrics from your CV experience bullets.",
     ]
 
