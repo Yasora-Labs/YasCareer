@@ -472,7 +472,7 @@ def parse_workable_payload(
     return results
 
 
-# ----------------------------------------------------------------------------- Adzuna (optional API key)
+# ----------------------------------------------------------------- Adzuna (optional API key)
 
 
 def parse_adzuna_payload(
@@ -532,7 +532,7 @@ def parse_adzuna_payload(
     return results
 
 
-# ----------------------------------------------------------------------------- Jooble (optional API key)
+# ----------------------------------------------------------------- Jooble (optional API key)
 
 
 def parse_jooble_payload(
