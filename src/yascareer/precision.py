@@ -26,13 +26,14 @@ _LANG_CEFR_RE = re.compile(
 )
 
 _CEFR_LANG_RE = re.compile(
-    r"\b(a1|a2|b1|b2|c1|c2)\b[^.\n]{0,25}?\b(german|deutsch|english|englisch|french|französisch)\b",
+    r"\b(a1|a2|b1|b2|c1|c2)\b[^.\n]{0,25}?"
+    r"\b(german|deutsch|english|englisch|french|französisch)\b",
     re.IGNORECASE,
 )
 
 _YEARS_EXP_RE = re.compile(
     r"\b(\d{1,2})\s*(?:\+|plus)?\s*(?:years?|jahre?|yrs?)\s+"
-    r"(?:of\s+)?(?:experience|berufserfahrung|work|dev|engineering|software)",
+    r"(?:of\s+)?(?:experience|berufserfahrung|erfahrung|work|dev|engineering|software)",
     re.IGNORECASE,
 )
 
