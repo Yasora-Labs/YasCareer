@@ -18,6 +18,7 @@ from pathlib import Path
 # JSON restore (app.MAX_BODY_BYTES).
 ALLOWED = {
     ".pdf": ("cv", 10 * 1024 * 1024),
+    ".docx": ("cv", 10 * 1024 * 1024),
     ".txt": ("cv", 10 * 1024 * 1024),
     ".md": ("cv", 10 * 1024 * 1024),
     ".json": ("backup", 50 * 1024 * 1024),
@@ -32,14 +33,16 @@ class InboxError(ValueError):
 
 def validate_open_path(raw: str | os.PathLike) -> tuple[Path, str, int]:
     """Return (resolved path, kind, size) or raise InboxError. Reads no file content except
-    the 5-byte PDF magic check."""
+    the magic-byte check for PDF/DOCX."""
     text = os.fspath(raw)
     if "\x00" in text:
         raise InboxError("Invalid path.")
     path = Path(text).expanduser().resolve(strict=False)
     ext = path.suffix.lower()
     if ext not in ALLOWED:
-        raise InboxError(f"Unsupported file type {ext or '(none)'}. Use PDF, TXT, MD or JSON.")
+        raise InboxError(
+            f"Unsupported file type {ext or '(none)'}. Use PDF, DOCX, TXT, MD or JSON."
+        )
     try:
         st = path.stat()  # follows symlinks: we validate the real target
     except OSError as exc:
@@ -53,6 +56,10 @@ def validate_open_path(raw: str | os.PathLike) -> tuple[Path, str, int]:
         with path.open("rb") as fh:
             if fh.read(5) != b"%PDF-":
                 raise InboxError("Not a valid PDF file.")
+    elif ext == ".docx":
+        with path.open("rb") as fh:
+            if fh.read(4) != b"PK\x03\x04":
+                raise InboxError("Not a valid DOCX file.")
     return path, kind, st.st_size
 
 
