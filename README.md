@@ -2,7 +2,7 @@
 
 # YasCareer
 
-**Discover. Match. Apply.** A local-first job search workspace for people who want to keep their CV and applications on their own computer: it finds jobs from public feeds, scores each one with a visible breakdown, and tracks your applications. Runs on macOS, Linux and Windows with Python, and in the browser of an Android or Apple phone. Alpha.
+**Discover. Match. Apply.** A local-first job search workspace for people who want to keep their CV and applications on their own computer: it finds jobs from public feeds across Germany/DACH and international markets, screens and audits each role against your real CV, tailors grounded ATS-friendly CVs, and tracks your applications. Runs on macOS, Linux and Windows with Python, and in the browser of an Android or Apple phone. Alpha.
 
 A Yasora Labs product. Independent and open source.
 
@@ -22,15 +22,14 @@ It is a small web app served only on your own machine (`127.0.0.1`), with a SQLi
 
 ## Features
 
-- Profile from your CV: reads PDF or text on your computer into a profile you can edit. It does not add skills you did not write.
-- Jobs from public feeds: Arbeitnow, Remotive and Greenhouse boards, with rate limits, retries, and removal of the same job found twice.
-- A 0 to 100 match score with a score for each criterion (skills, role, work model, language, location, salary). You can change the weights. Missing data, such as an undisclosed salary, is not treated as a rejection.
-- Applications: factual cover letter and CV drafts, Markdown export, stages, follow-up dates, interviews, and notes on replies and rejections.
-- Nothing is sent for you. An application is only marked as sent after you type `CONFIRM SEND`.
-- Backup and restore (JSON or SQLite), CSV and JSON export.
-- Dark and light theme, left-to-right and right-to-left, installable as a web app (PWA).
-- In-app update from GitHub Releases.
-- Optional AI writing help for the CV and cover letter, off unless you turn it on: a local Ollama model (installable from Settings), or Claude Code, Codex, OpenCode or Antigravity if you already use one. The cloud tools receive your profile and the job text.
+- **CV ingestion, canonical sections & stack auto-detection:** Reads PDF, DOCX, or plain-text CVs locally into editable canonical sections, detects your primary tech stacks (Java/JVM, Python, TypeScript, Cloud/DevOps, Data/ML, .NET, Go, Rust, Mobile) with synonym-aware skill matching, and never invents skills or experience.
+- **Deterministic ATS audit & grounded CV tailoring:** Scores each job (0–100) with alias-aware keyword matching, must-have vs. nice-to-have gap detection, ATS layout/section hygiene checks, verbatim CV evidence, saved per-job CV revisions, and clean single-column ATS-friendly **DOCX** and **Markdown** export.
+- **Germany/DACH & 12 international source packs:** Public feeds including Bundesagentur für Arbeit (Jobsuche), Arbeitnow, Remotive, We Work Remotely, RSS/Atom, and JobPosting JSON-LD, plus one-click country & auto-stack source setup.
+- **Direct company ATS & optional API-key adapters:** Auto-detects and syncs Personio, Greenhouse, Lever, Ashby, SmartRecruiters, and Workable boards, plus optional Adzuna and Jooble API adapters, with per-domain rate limits, ETag/Last-Modified caching, and cross-source deduplication.
+- **Job alert email/link import (no scraping):** Paste plain-text or HTML job alerts from LinkedIn, XING, StepStone, Indeed, Glassdoor, Welcome to the Jungle, Wellfound, or Monster to parse jobs (including salary hints) directly into your local deduplication and CV-screening pipeline.
+- **Applications & confirmation gate:** Factual cover letter and CV drafts, Markdown export, stages, follow-up dates, interviews, and notes on replies and rejections. Nothing is sent for you—an application is only marked as sent after you type `CONFIRM SEND`.
+- **Backup, restore & exports:** Full JSON (including CV revisions) and SQLite backups, CSV and JSON exports.
+- **Installable PWA & desktop ready:** Dark and light themes, installable as a web app (PWA), in-app updates from GitHub Releases, and optional local/CLI AI writing help (off by default).
 
 ## Platform status
 
@@ -43,7 +42,7 @@ It is a small web app served only on your own machine (`127.0.0.1`), with a SQLi
 YasCareer is a Python server with a browser interface; there are no native installers. Needs Python 3.11 or newer.
 
 ```bash
-pip install yascareer-0.1.0-py3-none-any.whl     # from the release page; or: uv tool install ...
+pip install yascareer-0.1.2-py3-none-any.whl     # from the release page; or: uv tool install ...
 yascareer                                         # then open http://127.0.0.1:8780
 ```
 
@@ -58,17 +57,13 @@ From a checkout: `uv sync --dev && ./run.sh`. Try it with demo data first: `uv r
 
 ## Privacy
 
-Your profile, CV text, jobs and applications stay in a SQLite file on your computer. The page is served on `127.0.0.1` only and the browser never talks to other sites. The program itself uses the network to fetch the public job feeds you enable and, when you ask, to check GitHub for updates. There is no telemetry. The database and backups are not encrypted: use disk encryption.
-
-## Limits
-
-One user on one computer; no sync between devices. Matching is rule-based, not a learned model, and has only been checked on small synthetic examples. Reminders are dates inside the app, not system notifications. Coverage depends on the three public feeds.
+Your profile, CV text, tailored CV revisions, jobs and applications stay in a SQLite file on your computer. The page is served on `127.0.0.1` only and the browser never talks to other sites. The program itself uses the network to fetch the public job feeds you enable and, when you ask, to check GitHub for updates. There is no telemetry. The database and backups are not encrypted: use disk encryption.
 
 ## Tools and technologies
 
-- Python 3.11+, FastAPI and Uvicorn, SQLite (WAL, migrations in `src/yascareer/migrations/`), `pypdf`, `httpx`, Pydantic.
+- Python 3.11+, FastAPI and Uvicorn, SQLite (WAL, migrations in `src/yascareer/migrations/`), `pypdf`, `httpx`, Pydantic, stdlib `zipfile`/`xml.etree.ElementTree` for DOCX intake & export.
 - Plain HTML, CSS and JavaScript front end with a service worker and web manifest (PWA); no front-end build step.
-- Packaging with `uv` (wheel and sdist); tests with `pytest` (100 tests) and `ruff`; GitHub Actions.
+- Packaging with `uv` (wheel and sdist); tests with `pytest` and `ruff`; GitHub Actions.
 - Development: human-led, with AI-assisted engineering, automated and browser tests. See [TOOLCHAIN.md](TOOLCHAIN.md).
 
 ## Build and test

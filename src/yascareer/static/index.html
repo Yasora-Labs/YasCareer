@@ -145,7 +145,7 @@
           <div class="two-col">
             <form id="cvUploadForm" class="panel glass-surface">
               <h2>Import local CV</h2>
-              <p class="muted">Extracts only skills, languages, sections, and ATS layout signals present in your file. Nothing is sent externally.</p>
+              <p class="muted">Extracts only skills, detected tech stacks, languages, sections, and ATS layout signals present in your file. Nothing is sent externally.</p>
               <label class="field">
                 <span>CV file (PDF, DOCX, or plain text)</span>
                 <input id="cvFileInput" type="file" accept=".pdf,.docx,.txt,.md" />
@@ -157,12 +157,14 @@
               <div class="job-actions">
                 <button class="btn-primary" type="submit">Parse into profile</button>
                 <a class="btn-secondary" href="/api/profile/export.docx" download="yascareer-cv-ats.docx">Export ATS DOCX</a>
+                <a class="btn-ghost" href="/api/profile/export.md" download="yascareer-cv-ats.md">Export ATS Markdown</a>
               </div>
               <div id="cvImportStatus" class="status-line" aria-live="polite"></div>
             </form>
 
             <form id="profileForm" class="panel glass-surface">
               <h2>Candidate profile</h2>
+              <div id="detectedStacks" class="job-meta" aria-live="polite"></div>
               <label class="field">
                 <span>Display name</span>
                 <input id="profName" type="text" />
@@ -208,27 +210,80 @@
               <div id="profileSaveStatus" class="status-line" aria-live="polite"></div>
             </form>
           </div>
+
+          <div class="two-col">
+            <form id="cvSectionsForm" class="panel glass-surface">
+              <h2>Canonical CV sections (ATS-grounded)</h2>
+              <p class="muted">Edit your structured CV facts. Tailored job CVs reorder and highlight only what is saved here—never fabricating experience.</p>
+              <label class="field">
+                <span>Summary</span>
+                <textarea id="secSummary" rows="3" placeholder="Concise factual summary"></textarea>
+              </label>
+              <label class="field">
+                <span>Contact lines (one per line)</span>
+                <textarea id="secContact" rows="2" placeholder="email@example.invalid&#10;Berlin, Germany"></textarea>
+              </label>
+              <label class="field">
+                <span>Experience bullets (one per line)</span>
+                <textarea id="secExperience" rows="5" placeholder="Built Java Spring Boot microservices on PostgreSQL and Kafka."></textarea>
+              </label>
+              <label class="field">
+                <span>Projects (one per line)</span>
+                <textarea id="secProjects" rows="2"></textarea>
+              </label>
+              <label class="field">
+                <span>Education (one per line)</span>
+                <textarea id="secEducation" rows="2"></textarea>
+              </label>
+              <label class="field">
+                <span>Certifications (one per line)</span>
+                <textarea id="secCertifications" rows="2"></textarea>
+              </label>
+              <div class="job-actions">
+                <button class="btn-primary" type="submit">Save CV sections</button>
+              </div>
+              <div id="cvSectionsStatus" class="status-line" aria-live="polite"></div>
+            </form>
+
+            <div class="panel glass-surface">
+              <h2>Saved tailored CV revisions</h2>
+              <p class="muted">Role-specific ATS CVs generated from your canonical sections. Export any revision as a clean single-column DOCX or Markdown file.</p>
+              <div id="cvRevisionsStatus" class="status-line" aria-live="polite"></div>
+              <div id="cvRevisionsList" class="cards-stack"></div>
+            </div>
+          </div>
         </section>
 
         <!-- Sources & Queue view -->
         <section id="view-sources" class="view-panel">
           <div class="panel glass-surface" id="presetPacks">
-            <h2>Source packs</h2>
-            <p class="muted">Public feeds only, with polite per-site rate limits. Pick a country default or switch any pack/feed on or off.</p>
+            <h2>Source packs &amp; auto-stack setup</h2>
+            <p class="muted">Public feeds only, with polite per-site rate limits. Pick a country default or auto-configure feeds for your country and detected tech stack.</p>
             <div class="row-fields">
               <label class="field">
-                <span>Quick country defaults</span>
+                <span>Target country / region</span>
                 <select id="countryPackSelect">
-                  <option value="DE">Germany / DACH (DE, AT, CH)</option>
+                  <option value="DE">Germany / DACH (DE)</option>
+                  <option value="AT">Austria / DACH (AT)</option>
+                  <option value="CH">Switzerland / DACH (CH)</option>
                   <option value="UK">United Kingdom (UK)</option>
+                  <option value="IE">Ireland (IE)</option>
                   <option value="US">United States (US)</option>
-                  <option value="NL">Netherlands (NL)</option>
+                  <option value="CA">Canada (CA)</option>
+                  <option value="NL">Netherlands / Benelux (NL)</option>
+                  <option value="BE">Belgium / Benelux (BE)</option>
                   <option value="FR">France (FR)</option>
+                  <option value="SE">Nordics (SE, NO, DK, FI)</option>
+                  <option value="ES">Spain &amp; Portugal (ES, PT)</option>
+                  <option value="IT">Italy (IT)</option>
+                  <option value="PL">Poland &amp; CEE (PL, CZ, HU, RO)</option>
+                  <option value="AU">Australia &amp; New Zealand (AU, NZ)</option>
                   <option value="GLOBAL">Global Remote</option>
                 </select>
               </label>
               <div class="job-actions">
-                <button id="applyCountryPackBtn" class="btn-primary" type="button">Apply country defaults</button>
+                <button id="applyCountryPackBtn" class="btn-secondary" type="button">Apply country pack</button>
+                <button id="autoStackPackBtn" class="btn-primary" type="button">Auto-configure for country &amp; stack</button>
               </div>
             </div>
             <div id="presetPacksList" class="cards-stack"></div>
@@ -236,12 +291,12 @@
           </div>
 
           <form id="jobAlertForm" class="panel glass-surface">
-            <h2>Import job alerts (LinkedIn, XING, StepStone, Indeed)</h2>
-            <p class="muted">Paste a job alert email or job links you received. YasCareer parses them locally without scraping restricted boards and runs CV screening automatically.</p>
+            <h2>Import job alerts (LinkedIn, XING, StepStone, Indeed &amp; more)</h2>
+            <p class="muted">Paste a plain-text or HTML job alert email or job links you received. YasCareer parses titles, companies, salaries, and URLs locally without scraping restricted boards and runs CV screening automatically.</p>
             <div class="row-fields">
               <label class="field">
                 <span>Alert subject (optional)</span>
-                <input id="alertSubject" type="text" placeholder="e.g. New Python jobs in Germany" />
+                <input id="alertSubject" type="text" placeholder="e.g. New Java / Python jobs in Germany" />
               </label>
               <label class="field">
                 <span>Board hint</span>
@@ -251,12 +306,16 @@
                   <option value="xing">XING</option>
                   <option value="stepstone">StepStone</option>
                   <option value="indeed">Indeed</option>
+                  <option value="glassdoor">Glassdoor</option>
+                  <option value="wttj">Welcome to the Jungle</option>
+                  <option value="wellfound">Wellfound</option>
+                  <option value="monster">Monster</option>
                 </select>
               </label>
             </div>
             <label class="field">
-              <span>Job alert email text or links</span>
-              <textarea id="alertBody" rows="4" required placeholder="Paste job titles, companies, and URLs from LinkedIn, XING, StepStone, or Indeed alerts"></textarea>
+              <span>Job alert email text, HTML, or links</span>
+              <textarea id="alertBody" rows="4" required placeholder="Paste job titles, companies, and URLs from LinkedIn, XING, StepStone, Indeed, or Glassdoor alerts"></textarea>
             </label>
             <div class="job-actions">
               <button class="btn-primary" type="submit">Import &amp; screen jobs</button>
