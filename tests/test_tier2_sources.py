@@ -1,0 +1,231 @@
+"""Offline tests for country source packs, ATS/API adapters, and job alert parsers."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from yascareer.adapters import resolve_source_url
+from yascareer.app import create_app
+from yascareer.job_alerts import canonicalize_alert_url, detect_alert_provider, parse_job_alert
+from yascareer.presets import default_pack_for_country
+from yascareer.regional_adapters import (
+    parse_adzuna_payload,
+    parse_ashby_payload,
+    parse_jooble_payload,
+    parse_smartrecruiters_payload,
+    parse_workable_payload,
+)
+
+
+def test_default_pack_for_country_mapping() -> None:
+    assert default_pack_for_country("DE") == "germany"
+    assert default_pack_for_country("AT") == "germany"
+    assert default_pack_for_country("CH") == "germany"
+    assert default_pack_for_country("UK") == "uk"
+    assert default_pack_for_country("US") == "us"
+    assert default_pack_for_country("NL") == "netherlands"
+    assert default_pack_for_country("FR") == "france"
+    assert default_pack_for_country("JP") == "global_remote"
+
+
+def test_country_pack_endpoint(tmp_path: Path) -> None:
+    app = create_app(tmp_path / "country_packs.db")
+    with TestClient(app) as client:
+        res = client.post(
+            "/api/sources/presets/country",
+            json={"country": "NL", "include_global": True},
+        )
+        assert res.status_code == 200
+        data = res.json()
+        assert data["country"] == "NL"
+        assert data["packs_enabled"] == ["netherlands", "global_remote"]
+        assert len(data["source_ids"]) >= 4
+
+
+def test_new_ats_and_api_key_adapters() -> None:
+    ashby_jobs = parse_ashby_payload(
+        {
+            "jobs": [
+                {
+                    "id": "ash-1",
+                    "title": "Senior Python Engineer",
+                    "location": "Berlin, Germany",
+                    "jobUrl": "https://jobs.ashbyhq.com/acme/ash-1",
+                    "isRemote": True,
+                    "descriptionPlain": "Python FastAPI backend engineering.",
+                    "department": "Engineering",
+                    "publishedAt": "2026-12-20T10:00:00Z",
+                }
+            ]
+        },
+        {"company": "acme"},
+    )
+    assert len(ashby_jobs) == 1
+    assert ashby_jobs[0].work_model == "remote"
+    assert ashby_jobs[0].country == "DE"
+
+    sr_jobs = parse_smartrecruiters_payload(
+        {
+            "content": [
+                {
+                    "id": "sr-99",
+                    "name": "Backend Developer (m/w/d)",
+                    "company": {"name": "EuroTech GmbH"},
+                    "location": {"city": "Munich", "country": "de", "remote": True},
+                    "department": {"label": "Platform"},
+                    "releasedDate": "2026-12-21T08:00:00Z",
+                }
+            ]
+        },
+        {"company": "eurotech"},
+    )
+    assert len(sr_jobs) == 1
+    assert sr_jobs[0].company == "EuroTech GmbH"
+    assert sr_jobs[0].country == "DE"
+
+    workable_jobs = parse_workable_payload(
+        {
+            "name": "CloudWorks",
+            "jobs": [
+                {
+                    "shortcode": "CW123",
+                    "title": "Platform Engineer",
+                    "url": "https://apply.workable.com/cloudworks/j/CW123/",
+                    "city": "Amsterdam",
+                    "country": "Netherlands",
+                    "telecommuting": True,
+                    "department": "Infrastructure",
+                }
+            ],
+        },
+        {"company": "cloudworks"},
+    )
+    assert len(workable_jobs) == 1
+    assert workable_jobs[0].country == "NL"
+    assert workable_jobs[0].work_model == "remote"
+
+    adzuna_jobs = parse_adzuna_payload(
+        {
+            "results": [
+                {
+                    "id": "az-1",
+                    "title": "Python Developer",
+                    "company": {"display_name": "Berlin Labs"},
+                    "location": {"display_name": "Berlin, Germany"},
+                    "description": "Remote Python & PostgreSQL role.",
+                    "redirect_url": "https://www.adzuna.de/land/ad/az-1",
+                    "salary_min": 75000,
+                    "salary_max": 90000,
+                    "category": {"label": "IT Jobs"},
+                }
+            ]
+        },
+        {"country": "de"},
+    )
+    assert len(adzuna_jobs) == 1
+    assert adzuna_jobs[0].salary_min == 75000
+    assert adzuna_jobs[0].salary_currency == "EUR"
+
+    jooble_jobs = parse_jooble_payload(
+        {
+            "jobs": [
+                {
+                    "id": "jb-1",
+                    "title": "Data Engineer",
+                    "company": "Alpine Data",
+                    "location": "Zurich, Switzerland",
+                    "snippet": "Python ETL and SQL pipelines.",
+                    "link": "https://ch.jooble.org/desc/jb-1",
+                }
+            ]
+        },
+        {"country": "CH"},
+    )
+    assert len(jooble_jobs) == 1
+    assert jooble_jobs[0].country == "CH"
+
+    with pytest.raises(ValueError, match="app_id"):
+        resolve_source_url("adzuna", {"country": "de"})
+    with pytest.raises(ValueError, match="api_key"):
+        resolve_source_url("jooble", {})
+
+
+def test_job_alert_parsers_for_restricted_boards() -> None:
+    assert detect_alert_provider(sender="jobalerts-noreply@linkedin.com") == "linkedin"
+    assert detect_alert_provider(body="https://www.xing.com/jobs/berlin-python-123") == "xing"
+    assert (
+        detect_alert_provider(body="https://www.stepstone.de/stellenangebote--Python-123.html")
+        == "stepstone"
+    )
+    assert detect_alert_provider(body="https://de.indeed.com/viewjob?jk=abc123&utm_source=x") == (
+        "indeed"
+    )
+
+    clean_li = canonicalize_alert_url(
+        "https://www.linkedin.com/comm/jobs/view/4012345678/?trk=eml&utm_source=mail",
+        "linkedin",
+    )
+    assert clean_li == "https://www.linkedin.com/jobs/view/4012345678"
+
+    clean_in = canonicalize_alert_url(
+        "https://de.indeed.com/viewjob?jk=abc999&utm_source=alert&from=email",
+        "indeed",
+    )
+    assert clean_in == "https://de.indeed.com/viewjob?jk=abc999"
+
+    alert_body = (
+        "Senior Python Backend Engineer\n"
+        "Hansa Tech GmbH · Berlin, Germany (Remote)\n"
+        "https://www.linkedin.com/comm/jobs/view/4012345678/?trk=eml\n"
+        "\n"
+        "Manage your alert preferences:\n"
+        "https://www.linkedin.com/psettings/unsubscribe\n"
+    )
+    parsed = parse_job_alert(
+        subject="New Python jobs in Germany",
+        sender="jobalerts-noreply@linkedin.com",
+        body=alert_body,
+    )
+    assert parsed["provider"] == "linkedin"
+    jobs = parsed["jobs"]
+    assert len(jobs) == 1
+    assert jobs[0].title == "Senior Python Backend Engineer"
+    assert jobs[0].company == "Hansa Tech GmbH"
+    assert jobs[0].country == "DE"
+    assert jobs[0].work_model == "remote"
+
+
+def test_import_job_alerts_endpoint(tmp_path: Path) -> None:
+    app = create_app(tmp_path / "alerts.db")
+    with TestClient(app) as client:
+        client.put(
+            "/api/profile",
+            json={
+                "skills": ["python", "fastapi", "postgresql"],
+                "languages": ["en", "de"],
+                "country": "DE",
+                "remote_rule": "remote_only",
+            },
+        )
+        body = (
+            "Python FastAPI Engineer - Rhein Cloud GmbH - Remote, Germany\n"
+            "https://www.xing.com/jobs/remote-python-fastapi-987654?utm_source=email\n"
+        )
+        res = client.post(
+            "/api/jobs/import-alerts",
+            json={"subject": "XING Job Alert", "body": body},
+        )
+        assert res.status_code == 200
+        data = res.json()
+        assert data["provider"] == "xing"
+        assert data["imported"] == 1
+        assert data["inserted"] == 1
+        assert data["scored"] >= 1
+
+        jobs = client.get("/api/jobs").json()
+        assert len(jobs) == 1
+        assert jobs[0]["company"] == "Rhein Cloud GmbH"
+        assert jobs[0]["score"] is not None

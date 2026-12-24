@@ -12,7 +12,7 @@ from typing import Any
 from urllib.parse import urlparse
 
 from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile
-from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
 from starlette.background import BackgroundTask
 
@@ -34,6 +34,7 @@ from yascareer.applications import (
     update_application,
 )
 from yascareer.ats_detect import DetectionError, detect_ats_source
+from yascareer.ats_optimizer import audit_cv_for_job
 from yascareer.backup import (
     create_sqlite_backup_file,
     export_applications_csv,
@@ -46,7 +47,16 @@ from yascareer.backup import (
     update_settings,
 )
 from yascareer.browser_adapter import get_browser_engine_status
-from yascareer.cv_parser import PdfLimitError, extract_text_from_pdf, parse_cv_text
+from yascareer.cv_export import build_tailored_cv, render_ats_docx
+from yascareer.cv_parser import (
+    DocxLimitError,
+    PdfLimitError,
+    extract_text_from_docx,
+    extract_text_from_pdf,
+    inspect_docx_layout,
+    parse_cv_sections,
+    parse_cv_text,
+)
 from yascareer.db import (
     connect,
     get_db_path,
@@ -56,13 +66,18 @@ from yascareer.db import (
     utc_now,
 )
 from yascareer.demo import load_synthetic_demo_into_conn
+from yascareer.job_alerts import parse_job_alert
 from yascareer.models import (
     ApplicationCreate,
     ApplicationSubmitRequest,
     ApplicationUpdate,
+    CountryPackApply,
+    CVSectionsUpdate,
+    CVTailorRequest,
     EmailImportRequest,
     InterviewCreate,
     InterviewUpdate,
+    JobAlertImportRequest,
     PresetToggle,
     ProfileUpdate,
     RatingIn,
@@ -76,16 +91,22 @@ from yascareer.models import (
     UpdateSkip,
     UpdateToken,
 )
-from yascareer.presets import list_packs, set_presets_enabled
+from yascareer.presets import apply_country_defaults, list_packs, set_presets_enabled
 from yascareer.reminders import build_reminders
 from yascareer.repository import (
+    _row_to_job,
+    get_cv_revision,
     get_dashboard_stats,
+    get_or_create_alert_source,
     get_profile,
+    list_cv_revisions,
     list_search_profiles,
     list_sources,
     record_event,
+    save_cv_revision,
     search_jobs,
     update_profile,
+    upsert_jobs,
 )
 from yascareer.source_sync import mark_source_failure, sync_source
 from yascareer.worker import QueueWorker
@@ -95,6 +116,7 @@ MAX_BODY_BYTES = 50 * 1024 * 1024  # JSON restore ceiling
 MAX_CV_BYTES = 10 * 1024 * 1024
 MAX_PDF_PAGES = 100
 _SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
+_DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 
 
 def _allowed_hosts() -> set[str]:
@@ -198,6 +220,20 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                 )
         response = await call_next(request)
         return _apply_security_headers(request, response)
+
+    def _get_job_or_404(job_id: int) -> dict[str, Any]:
+        row = app.state.db.execute(
+            """
+            SELECT j.*, s.name AS source_name
+            FROM jobs j
+            LEFT JOIN sources s ON s.id = j.source_id
+            WHERE j.id = ?
+            """,
+            (job_id,),
+        ).fetchone()
+        if row is None:
+            raise HTTPException(status_code=404, detail="Job not found")
+        return _row_to_job(row)
 
     @app.get("/", include_in_schema=False)
     def index() -> FileResponse:
@@ -450,6 +486,13 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         text: str | None = Form(default=None),
     ) -> dict[str, Any]:
         raw_text = ""
+        layout_meta: dict[str, Any] = {
+            "source_format": "text",
+            "table_count": 0,
+            "drawing_count": 0,
+            "textbox_count": 0,
+            "column_count": 1,
+        }
         if file is not None:
             content = await file.read(MAX_CV_BYTES + 1)
             if len(content) > MAX_CV_BYTES:
@@ -462,6 +505,15 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                     raise HTTPException(status_code=413, detail=str(exc)) from exc
                 except ValueError as exc:
                     raise HTTPException(status_code=400, detail=str(exc)) from exc
+                layout_meta["source_format"] = "pdf"
+            elif filename.endswith(".docx") or content[:4] == b"PK\x03\x04":
+                try:
+                    raw_text = extract_text_from_docx(content)
+                except DocxLimitError as exc:
+                    raise HTTPException(status_code=413, detail=str(exc)) from exc
+                except ValueError as exc:
+                    raise HTTPException(status_code=400, detail=str(exc)) from exc
+                layout_meta = inspect_docx_layout(content)
             else:
                 raw_text = content.decode("utf-8", errors="replace")
         elif text is not None:
@@ -473,6 +525,7 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             raise HTTPException(status_code=400, detail="CV file or text is empty.")
 
         parsed = parse_cv_text(raw_text)
+        sections = parse_cv_sections(raw_text)
         updated = update_profile(
             app.state.db,
             {
@@ -481,10 +534,124 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                 "target_roles": parsed.target_roles,
                 "seniority": parsed.seniority,
                 "headline": parsed.headline,
+                "summary": sections.get("summary") or None,
             },
             raw_cv_text=parsed.raw_text,
+            cv_sections=sections,
+            cv_layout_meta=layout_meta,
         )
-        return {"profile": updated, "extracted": {"skills_count": len(parsed.skills)}}
+        return {
+            "profile": updated,
+            "extracted": {
+                "skills_count": len(parsed.skills),
+                "source_format": layout_meta.get("source_format", "text"),
+                "sections": sections,
+                "layout_meta": layout_meta,
+            },
+        }
+
+    @app.get("/api/profile/cv-sections")
+    def api_get_cv_sections() -> dict[str, Any]:
+        profile = get_profile(app.state.db)
+        sections = profile.get("cv_sections") or (
+            parse_cv_sections(profile["raw_cv_text"]) if profile.get("raw_cv_text") else {}
+        )
+        return {
+            "cv_sections": sections,
+            "cv_layout_meta": profile.get("cv_layout_meta") or {},
+        }
+
+    @app.put("/api/profile/cv-sections")
+    def api_update_cv_sections(payload: CVSectionsUpdate) -> dict[str, Any]:
+        profile = get_profile(app.state.db)
+        merged = dict(profile.get("cv_sections") or {})
+        changes = payload.model_dump(exclude_none=True)
+        merged.update(changes)
+        profile_updates: dict[str, Any] = {}
+        for key in ("headline", "summary", "skills", "languages"):
+            if key in changes:
+                profile_updates[key] = changes[key]
+        return update_profile(app.state.db, profile_updates, cv_sections=merged)
+
+    @app.get("/api/profile/export.docx")
+    def api_export_profile_docx() -> Response:
+        profile = get_profile(app.state.db)
+        sections = dict(
+            profile.get("cv_sections")
+            or (parse_cv_sections(profile["raw_cv_text"]) if profile.get("raw_cv_text") else {})
+        )
+        sections.setdefault("display_name", profile.get("display_name") or "Candidate")
+        if profile.get("headline") and not sections.get("headline"):
+            sections["headline"] = profile["headline"]
+        if profile.get("skills") and not sections.get("skills"):
+            sections["skills"] = profile["skills"]
+        if profile.get("languages") and not sections.get("languages"):
+            sections["languages"] = profile["languages"]
+        docx_bytes = render_ats_docx(sections, title=str(sections["display_name"]))
+        return Response(
+            content=docx_bytes,
+            media_type=_DOCX_MIME,
+            headers={"Content-Disposition": 'attachment; filename="yascareer-cv-ats.docx"'},
+        )
+
+    @app.get("/api/jobs/{job_id}/ats-audit")
+    def api_job_ats_audit(job_id: int) -> dict[str, Any]:
+        job = _get_job_or_404(job_id)
+        profile = get_profile(app.state.db)
+        return {"job_id": job_id, **audit_cv_for_job(profile, job)}
+
+    @app.post("/api/jobs/{job_id}/tailor-cv")
+    def api_tailor_cv_for_job(
+        job_id: int, payload: CVTailorRequest | None = None
+    ) -> dict[str, Any]:
+        job = _get_job_or_404(job_id)
+        profile = get_profile(app.state.db)
+        built = build_tailored_cv(profile, job)
+        title = (
+            payload.title.strip()
+            if payload and payload.title and payload.title.strip()
+            else f"{job['title']} - {job['company']}"
+        )
+        app_id = payload.application_id if payload else None
+        revision = save_cv_revision(
+            app.state.db,
+            profile_id=int(profile["id"]),
+            job_id=job_id,
+            application_id=app_id,
+            title=title[:160],
+            tailored_text=built["tailored_text"],
+            sections=built["sections"],
+            ats_audit=built["ats_audit"],
+        )
+        return revision
+
+    @app.get("/api/cv/revisions")
+    def api_list_cv_revisions(
+        job_id: int | None = Query(default=None),
+        limit: int = Query(default=50, ge=1, le=200),
+    ) -> list[dict[str, Any]]:
+        return list_cv_revisions(app.state.db, job_id=job_id, limit=limit)
+
+    @app.get("/api/cv/revisions/{revision_id}")
+    def api_get_cv_revision(revision_id: int) -> dict[str, Any]:
+        try:
+            return get_cv_revision(app.state.db, revision_id)
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    @app.get("/api/cv/revisions/{revision_id}/export.docx")
+    def api_export_cv_revision_docx(revision_id: int) -> Response:
+        try:
+            rev = get_cv_revision(app.state.db, revision_id)
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        docx_bytes = render_ats_docx(rev["sections"], title=rev["title"] or "Curriculum Vitae")
+        filename = f"yascareer-cv-revision-{revision_id}.docx"
+        return Response(
+            content=docx_bytes,
+            media_type=_DOCX_MIME,
+            headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+        )
 
     @app.get("/api/search-profiles")
     def api_list_search_profiles() -> list[dict[str, Any]]:
@@ -675,6 +842,13 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         return {"source_ids": touched, "packs": list_packs(app.state.db)}
 
+    @app.post("/api/sources/presets/country")
+    def api_apply_country_pack(payload: CountryPackApply) -> dict[str, Any]:
+        result = apply_country_defaults(
+            app.state.db, payload.country, include_global=payload.include_global
+        )
+        return {**result, "packs": list_packs(app.state.db)}
+
     @app.post("/api/sources/detect")
     async def api_detect_source(payload: SourceDetect) -> dict[str, Any]:
         try:
@@ -753,6 +927,45 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             limit=limit,
             offset=offset,
         )
+
+    @app.post("/api/jobs/import-alerts")
+    def api_import_job_alerts(payload: JobAlertImportRequest) -> dict[str, Any]:
+        parsed = parse_job_alert(
+            subject=payload.subject,
+            sender=payload.sender,
+            body=payload.body,
+            source_hint=payload.source_hint,
+        )
+        provider = str(parsed["provider"])
+        jobs = parsed["jobs"]
+        if not jobs:
+            return {
+                "provider": provider,
+                "source_id": None,
+                "imported": 0,
+                "inserted": 0,
+                "updated": 0,
+                "duplicates": 0,
+                "scored": 0,
+            }
+        conn = app.state.db
+        source_id = get_or_create_alert_source(conn, provider)
+        counts = upsert_jobs(conn, source_id, jobs)
+        scored = app.state.worker._score_all_active()
+        record_event(
+            conn,
+            "source",
+            source_id,
+            "job_alerts_imported",
+            f"Imported {len(jobs)} job alert(s) from {provider}",
+        )
+        return {
+            "provider": provider,
+            "source_id": source_id,
+            "imported": len(jobs),
+            **counts,
+            "scored": scored,
+        }
 
     @app.post("/api/jobs/{job_id}/save")
     def api_toggle_save(job_id: int, saved: bool = True) -> dict[str, Any]:

@@ -1,8 +1,9 @@
 """Detect a company's public ATS feed from a careers URL ("Track any company").
 
-Order: (1) the URL itself is a Personio / Greenhouse / Lever board, (2) the careers page
-embeds or links to one, (3) the page carries schema.org JobPosting JSON-LD. Steps 2-3 fetch
-the page through the BrowserAdapter and only after robots.txt allows it.
+Order: (1) the URL itself is a Personio / Greenhouse / Lever / Ashby / SmartRecruiters /
+Workable board, (2) the careers page embeds or links to one, (3) the page carries schema.org
+JobPosting JSON-LD. Steps 2-3 fetch the page through the BrowserAdapter and only after
+robots.txt allows it.
 """
 
 from __future__ import annotations
@@ -37,12 +38,18 @@ _GREENHOUSE_HOSTS = frozenset(
     }
 )
 _LEVER_HOSTS = frozenset({"jobs.lever.co", "jobs.eu.lever.co", "api.lever.co", "api.eu.lever.co"})
+_ASHBY_HOSTS = frozenset({"jobs.ashbyhq.com", "api.ashbyhq.com"})
+_SMARTRECRUITERS_HOSTS = frozenset({"jobs.smartrecruiters.com", "api.smartrecruiters.com"})
+_WORKABLE_HOSTS = frozenset({"apply.workable.com"})
 _SLUG = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9_-]*$")
 _URL_IN_HTML = re.compile(r"""https?://[^\s"'<>\\)]+""", re.IGNORECASE)
 _ATS_LABEL = {
     "personio": "Personio",
     "greenhouse": "Greenhouse",
     "lever": "Lever",
+    "ashby": "Ashby",
+    "smartrecruiters": "SmartRecruiters",
+    "workable": "Workable",
     "jsonld": "Careers page",
 }
 
@@ -66,7 +73,7 @@ class DetectedSource:
 
 
 def detect_from_url(raw_url: str) -> DetectedSource | None:
-    """Recognise a Personio / Greenhouse / Lever board URL without any network access."""
+    """Recognise a supported public ATS board URL without any network access."""
     parsed = urlparse(raw_url.strip())
     host = (parsed.hostname or "").lower()
     segments = [s for s in parsed.path.split("/") if s]
@@ -99,6 +106,27 @@ def detect_from_url(raw_url: str) -> DetectedSource | None:
             if eu:
                 config["region"] = "eu"
             return DetectedSource("lever", company_from_slug(slug), config)
+
+    if host in _ASHBY_HOSTS:
+        if host == "api.ashbyhq.com" and segments[:2] == ["posting-api", "job-board"]:
+            segments = segments[2:]
+        slug = segments[0] if segments else ""
+        if slug and _SLUG.match(slug):
+            return DetectedSource("ashby", company_from_slug(slug), {"company": slug})
+
+    if host in _SMARTRECRUITERS_HOSTS:
+        if host == "api.smartrecruiters.com" and segments[:2] == ["v1", "companies"]:
+            segments = segments[2:]
+        slug = segments[0] if segments else ""
+        if slug and _SLUG.match(slug):
+            return DetectedSource("smartrecruiters", company_from_slug(slug), {"company": slug})
+
+    if host in _WORKABLE_HOSTS:
+        if segments[:4] == ["api", "v1", "widget", "accounts"]:
+            segments = segments[4:]
+        slug = segments[0] if segments else ""
+        if slug and slug not in ("api", "j") and _SLUG.match(slug):
+            return DetectedSource("workable", company_from_slug(slug), {"company": slug})
     return None
 
 
@@ -155,8 +183,9 @@ async def detect_ats_source(
             return {
                 "detected": False,
                 "message": (
-                    "No supported public feed found (Personio, Greenhouse, Lever or "
-                    "JobPosting JSON-LD). Add the company manually or ask for an export."
+                    "No supported public feed found (Personio, Greenhouse, Lever, Ashby, "
+                    "SmartRecruiters, Workable, or JobPosting JSON-LD). Add the company manually "
+                    "or import a job alert."
                 ),
             }
         if hit.adapter_type == "jsonld":

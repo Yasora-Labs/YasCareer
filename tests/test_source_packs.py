@@ -410,7 +410,7 @@ async def test_validate_source_reports_429_and_bad_config() -> None:
 def test_presets_install_toggle_and_match_existing_sources(tmp_path: Path) -> None:
     with db_session(tmp_path / "p.db") as conn:
         packs = {p["key"]: p for p in list_packs(conn)}
-        assert set(packs) == {"germany", "global_remote"}
+        assert set(packs) == {"germany", "uk", "us", "netherlands", "france", "global_remote"}
         germany = {x["key"]: x for x in packs["germany"]["presets"]}
         # the seeded Arbeitnow source already represents its preset
         assert germany["de_arbeitnow"]["installed"] and germany["de_arbeitnow"]["enabled"]
@@ -451,7 +451,14 @@ def test_preset_api_and_sync_endpoint_surfaces_errors(tmp_path: Path) -> None:
     with TestClient(create_app(tmp_path / "api.db")) as client:
         client.app.state.source_http_client = _client(handler)
         listing = client.get("/api/sources/presets").json()
-        assert {p["key"] for p in listing["packs"]} == {"germany", "global_remote"}
+        assert {p["key"] for p in listing["packs"]} == {
+            "germany",
+            "uk",
+            "us",
+            "netherlands",
+            "france",
+            "global_remote",
+        }
 
         res = client.post(
             "/api/sources/presets/toggle", json={"pack": "global_remote", "enabled": True}

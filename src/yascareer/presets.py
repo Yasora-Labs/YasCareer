@@ -21,15 +21,51 @@ class SourcePreset:
     rate_limit_seconds: float = 2.0
 
 
-PACKS: dict[str, dict[str, str]] = {
+PACKS: dict[str, dict[str, Any]] = {
     "germany": {
-        "label": "Germany pack",
+        "label": "Germany / DACH pack",
+        "countries": ["DE", "AT", "CH"],
         "description": "Bundesagentur für Arbeit (public Jobsuche) and Arbeitnow.",
+    },
+    "uk": {
+        "label": "United Kingdom pack",
+        "countries": ["UK", "GB"],
+        "description": "Public UK & Europe-friendly tech feeds (Remotive Software Dev & WWR).",
+    },
+    "us": {
+        "label": "United States pack",
+        "countries": ["US"],
+        "description": "Public US & Americas remote tech feeds (Remotive, WWR DevOps/Programming).",
+    },
+    "netherlands": {
+        "label": "Netherlands pack",
+        "countries": ["NL"],
+        "description": "Public European & Netherlands tech feeds (Arbeitnow & Remotive EU).",
+    },
+    "france": {
+        "label": "France pack",
+        "countries": ["FR"],
+        "description": "Public France & European tech feeds (Remotive & Arbeitnow EU).",
     },
     "global_remote": {
         "label": "Global remote pack",
+        "countries": ["GLOBAL", "EU"],
         "description": "Public remote job feeds: Remotive and We Work Remotely.",
     },
+}
+
+COUNTRY_TO_PACK: dict[str, str] = {
+    "DE": "germany",
+    "AT": "germany",
+    "CH": "germany",
+    "UK": "uk",
+    "GB": "uk",
+    "US": "us",
+    "USA": "us",
+    "NL": "netherlands",
+    "FR": "france",
+    "GLOBAL": "global_remote",
+    "EU": "global_remote",
 }
 
 PRESETS: tuple[SourcePreset, ...] = (
@@ -58,6 +94,82 @@ PRESETS: tuple[SourcePreset, ...] = (
         "arbeitnow",
         "Public job board API focused on Germany and visa-friendly roles.",
         {"url": "https://www.arbeitnow.com/api/job-board-api"},
+    ),
+    SourcePreset(
+        "uk_remotive_software",
+        "Remotive: Software Dev (UK/Global)",
+        "uk",
+        "remotive",
+        "Public Remotive Software Development feed (includes UK-eligible remote roles).",
+        {"url": "https://remotive.com/api/remote-jobs?category=software-dev"},
+    ),
+    SourcePreset(
+        "uk_wwr_backend",
+        "We Work Remotely: Back-End Programming",
+        "uk",
+        "feed",
+        "Public RSS feed of remote back-end engineering roles open to UK/EU.",
+        {
+            "url": "https://weworkremotely.com/categories/remote-back-end-programming-jobs.rss",
+            "remote_only": True,
+        },
+        rate_limit_seconds=5.0,
+    ),
+    SourcePreset(
+        "us_remotive_software",
+        "Remotive: Software Dev (US/Global)",
+        "us",
+        "remotive",
+        "Public Remotive Software Development feed with US-friendly remote roles.",
+        {"url": "https://remotive.com/api/remote-jobs?category=software-dev&search=US"},
+    ),
+    SourcePreset(
+        "us_wwr_devops",
+        "We Work Remotely: DevOps & Sysadmin",
+        "us",
+        "feed",
+        "Public RSS feed of remote DevOps and platform engineering roles.",
+        {
+            "url": "https://weworkremotely.com/categories/remote-devops-sysadmin-jobs.rss",
+            "remote_only": True,
+        },
+        rate_limit_seconds=5.0,
+    ),
+    SourcePreset(
+        "nl_arbeitnow_eu",
+        "Arbeitnow (EU / Netherlands friendly)",
+        "netherlands",
+        "arbeitnow",
+        "Public European tech job board with visa-friendly and remote EU listings.",
+        {"url": "https://www.arbeitnow.com/api/job-board-api?page=1"},
+    ),
+    SourcePreset(
+        "nl_remotive_eu",
+        "Remotive: Europe & Netherlands Remote",
+        "netherlands",
+        "remotive",
+        "Public Remotive feed filtered for Europe-eligible remote roles.",
+        {"url": "https://remotive.com/api/remote-jobs?search=Europe"},
+    ),
+    SourcePreset(
+        "fr_remotive_eu",
+        "Remotive: France & Europe Remote",
+        "france",
+        "remotive",
+        "Public Remotive feed filtered for France/Europe-eligible remote roles.",
+        {"url": "https://remotive.com/api/remote-jobs?search=France"},
+    ),
+    SourcePreset(
+        "fr_wwr_fullstack",
+        "We Work Remotely: Full-Stack Programming",
+        "france",
+        "feed",
+        "Public RSS feed of remote full-stack engineering roles.",
+        {
+            "url": "https://weworkremotely.com/categories/remote-full-stack-programming-jobs.rss",
+            "remote_only": True,
+        },
+        rate_limit_seconds=5.0,
     ),
     SourcePreset(
         "global_remotive",
@@ -89,6 +201,12 @@ PRESETS: tuple[SourcePreset, ...] = (
         rate_limit_seconds=5.0,
     ),
 )
+
+
+def default_pack_for_country(country_code: str | None) -> str:
+    """Return the recommended default source pack key for a country code."""
+    code = str(country_code or "").strip().upper()
+    return COUNTRY_TO_PACK.get(code, "global_remote")
 
 
 def _core_config(config: dict[str, Any]) -> dict[str, Any]:
@@ -171,3 +289,20 @@ def set_presets_enabled(
                 )
                 touched.append(int(row["id"]))
     return touched
+
+
+def apply_country_defaults(
+    conn: sqlite3.Connection, country_code: str, *, include_global: bool = True
+) -> dict[str, Any]:
+    """Enable the default source pack for ``country_code`` (plus optional global remote pack)."""
+    pack = default_pack_for_country(country_code)
+    source_ids = set_presets_enabled(conn, pack=pack, enabled=True)
+    packs_enabled = [pack]
+    if include_global and pack != "global_remote":
+        source_ids.extend(set_presets_enabled(conn, pack="global_remote", enabled=True))
+        packs_enabled.append("global_remote")
+    return {
+        "country": str(country_code or "").strip().upper() or "GLOBAL",
+        "packs_enabled": packs_enabled,
+        "source_ids": source_ids,
+    }

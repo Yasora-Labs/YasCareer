@@ -161,6 +161,7 @@ def restore_backup_json(conn: sqlite3.Connection, payload: dict[str, Any]) -> di
         "interviews",
         "applications",
         "queue_jobs",
+        "cv_revisions",
         "jobs",
         "search_profiles",
         "sources",

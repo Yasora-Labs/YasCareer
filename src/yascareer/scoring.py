@@ -5,6 +5,8 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from yascareer.ats_optimizer import audit_cv_for_job
+
 DEFAULT_WEIGHTS: dict[str, float] = {
     "skills": 0.40,
     "role": 0.20,
@@ -171,6 +173,8 @@ def score_job(
     else:
         verdict = "weak_match"
 
+    ats = audit_cv_for_job(profile, job)
+
     return {
         "score": final_score,
         "verdict": verdict,
@@ -183,6 +187,10 @@ def score_job(
             "salary": round(salary_ratio * 100, 1),
         },
         "matched_skills": matched_skills,
+        "missing_skills": ats["missing_skills"],
+        "ats_match_percent": ats["keyword_match_percent"],
+        "ats_score": ats["ats_score"],
+        "cv_evidence": ats["screening_evidence"],
         "missing_data": missing_data,
         "salary_status": salary_status,
         "work_status": work_status,

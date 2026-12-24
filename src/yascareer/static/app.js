@@ -321,7 +321,11 @@ function openJobDialog(job) {
 
   if (job.score_breakdown && typeof job.score_breakdown === "object") {
     const bdTitle = document.createElement("strong");
-    bdTitle.textContent = `Match breakdown (${Math.round(job.score || 0)}% · ${job.score_breakdown.verdict || ""})`;
+    const atsInfo =
+      job.score_breakdown.ats_match_percent !== undefined
+        ? ` · ATS keywords ${Math.round(job.score_breakdown.ats_match_percent)}%`
+        : "";
+    bdTitle.textContent = `Match breakdown (${Math.round(job.score || 0)}% · ${job.score_breakdown.verdict || ""}${atsInfo})`;
     bodyEl.appendChild(bdTitle);
 
     const grid = document.createElement("div");
@@ -349,7 +353,55 @@ function openJobDialog(job) {
       grid.appendChild(item);
     }
     bodyEl.appendChild(grid);
+
+    if (Array.isArray(job.score_breakdown.missing_skills) && job.score_breakdown.missing_skills.length) {
+      const gaps = document.createElement("p");
+      gaps.className = "muted";
+      gaps.textContent = `Missing ATS keywords: ${job.score_breakdown.missing_skills.join(", ")}`;
+      bodyEl.appendChild(gaps);
+    }
   }
+
+  const atsActions = document.createElement("div");
+  atsActions.className = "job-actions";
+  const tailorBtn = document.createElement("button");
+  tailorBtn.type = "button";
+  tailorBtn.className = "btn-primary";
+  tailorBtn.textContent = "Tailor ATS CV";
+  const tailorStatus = document.createElement("div");
+  tailorStatus.className = "status-line";
+  const tailorPreview = document.createElement("div");
+  tailorBtn.addEventListener("click", async () => {
+    tailorBtn.disabled = true;
+    tailorStatus.textContent = "Building grounded ATS CV...";
+    try {
+      const rev = await api(`/api/jobs/${job.id}/tailor-cv`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({}),
+      });
+      const score = rev.ats_audit?.ats_score ?? "-";
+      tailorStatus.textContent = `Saved grounded ATS CV (ATS score: ${score}%).`;
+      tailorPreview.innerHTML = "";
+      const dl = document.createElement("a");
+      dl.className = "btn-secondary";
+      dl.href = `/api/cv/revisions/${encodeURIComponent(rev.id)}/export.docx`;
+      dl.setAttribute("download", `yascareer-cv-revision-${rev.id}.docx`);
+      dl.textContent = "Download ATS DOCX";
+      const pre = document.createElement("pre");
+      pre.className = "muted";
+      pre.style.whiteSpace = "pre-wrap";
+      pre.textContent = rev.tailored_text || "";
+      tailorPreview.append(dl, pre);
+    } catch (err) {
+      tailorStatus.textContent = `Tailor failed: ${err.message}`;
+      tailorStatus.classList.add("text-err");
+    } finally {
+      tailorBtn.disabled = false;
+    }
+  });
+  atsActions.appendChild(tailorBtn);
+  bodyEl.append(atsActions, tailorStatus, tailorPreview);
 
   const desc = document.createElement("p");
   desc.textContent = job.description || "No description provided.";
@@ -1103,15 +1155,61 @@ document.addEventListener("DOMContentLoaded", async () => {
     } else if (textInput.value.trim()) {
       formData.append("text", textInput.value.trim());
     } else {
-      setStatus("cvImportStatus", "Select a PDF/text file or paste CV text.", true);
+      setStatus("cvImportStatus", "Select a PDF/DOCX/text file or paste CV text.", true);
       return;
     }
     try {
       const res = await api("/api/profile/import-cv", { method: "POST", body: formData });
-      setStatus("cvImportStatus", `Extracted ${res.extracted.skills_count} factual skills.`);
+      setStatus(
+        "cvImportStatus",
+        `Extracted ${res.extracted.skills_count} factual skills (${res.extracted.source_format || "text"}).`
+      );
       await Promise.all([loadProfile(), refreshStats()]);
     } catch (err) {
       setStatus("cvImportStatus", `Import error: ${err.message}`, true);
+    }
+  });
+
+  document.getElementById("applyCountryPackBtn")?.addEventListener("click", async () => {
+    const country = document.getElementById("countryPackSelect")?.value || "DE";
+    setStatus("presetsStatus", `Applying ${country} defaults...`);
+    try {
+      const res = await api("/api/sources/presets/country", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ country, include_global: true }),
+      });
+      setStatus(
+        "presetsStatus",
+        `Enabled default packs for ${res.country}: ${res.packs_enabled.join(", ")}.`
+      );
+      await Promise.all([loadPresetPacks(), loadSources(), refreshStats()]);
+    } catch (err) {
+      setStatus("presetsStatus", `Could not apply defaults: ${err.message}`, true);
+    }
+  });
+
+  document.getElementById("jobAlertForm")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    setStatus("alertImportStatus", "Parsing job alert...");
+    try {
+      const res = await api("/api/jobs/import-alerts", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          subject: document.getElementById("alertSubject").value.trim(),
+          source_hint: document.getElementById("alertSourceHint").value,
+          body: document.getElementById("alertBody").value.trim(),
+        }),
+      });
+      setStatus(
+        "alertImportStatus",
+        `Imported ${res.imported} ${res.provider} job(s) (${res.inserted} new, ${res.duplicates} duplicates) and screened against your CV.`
+      );
+      document.getElementById("jobAlertForm").reset();
+      await Promise.all([loadSources(), loadJobs(), refreshStats()]);
+    } catch (err) {
+      setStatus("alertImportStatus", `Import failed: ${err.message}`, true);
     }
   });
 
@@ -1174,11 +1272,23 @@ document.addEventListener("DOMContentLoaded", async () => {
     const config = {};
     if (adapter === "greenhouse") {
       config.board_token = rawVal;
-    } else if (adapter === "lever" || adapter === "personio") {
+    } else if (
+      adapter === "lever" ||
+      adapter === "personio" ||
+      adapter === "ashby" ||
+      adapter === "smartrecruiters" ||
+      adapter === "workable"
+    ) {
       config.company = rawVal;
     } else if (adapter === "bundesagentur") {
       config.was = rawVal;
       config.homeoffice = true;
+    } else if (adapter === "adzuna") {
+      config.what = rawVal;
+      config.country = (state.profile?.country || "de").toLowerCase();
+    } else if (adapter === "jooble") {
+      config.keywords = rawVal;
+      config.country = (state.profile?.country || "DE").toUpperCase();
     } else if (rawVal) {
       config.url = rawVal;
     }
@@ -1517,7 +1627,12 @@ async function initInbox() {
     try {
       const res = await fetch(`/api/inbox/${f.id}/content`);
       if (!res.ok) throw new Error("The file can no longer be read.");
-      const type = { pdf: "application/pdf", json: "application/json" }[f.name.split(".").pop().toLowerCase()] || "text/plain";
+      const ext = f.name.split(".").pop().toLowerCase();
+      const type = {
+        pdf: "application/pdf",
+        docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        json: "application/json",
+      }[ext] || "text/plain";
       const dt = new DataTransfer();
       dt.items.add(new File([await res.blob()], f.name, { type }));
       const isCv = f.kind === "cv";

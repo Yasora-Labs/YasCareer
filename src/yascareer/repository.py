@@ -1,4 +1,4 @@
-"""SQLite repository functions for profiles, jobs, sources, queue, and applications."""
+"""SQLite repository functions for profiles, jobs, sources, queue, CV revisions, and apps."""
 
 from __future__ import annotations
 
@@ -48,6 +48,7 @@ def get_profile(conn: sqlite3.Connection) -> dict[str, Any]:
     row = conn.execute("SELECT * FROM profiles ORDER BY id ASC LIMIT 1").fetchone()
     if row is None:
         raise RuntimeError("Default profile missing")
+    keys = row.keys()
     return {
         "id": row["id"],
         "display_name": row["display_name"],
@@ -64,12 +65,21 @@ def get_profile(conn: sqlite3.Connection) -> dict[str, Any]:
         "salary_currency": row["salary_currency"],
         "exclusions": _loads(row["exclusions_json"], []),
         "has_cv_text": bool(row["raw_cv_text"]),
+        "raw_cv_text": row["raw_cv_text"],
+        "cv_sections": _loads(row["cv_sections_json"], {}) if "cv_sections_json" in keys else {},
+        "cv_layout_meta": (
+            _loads(row["cv_layout_meta_json"], {}) if "cv_layout_meta_json" in keys else {}
+        ),
         "updated_at": row["updated_at"],
     }
 
 
 def update_profile(
-    conn: sqlite3.Connection, updates: dict[str, Any], raw_cv_text: str | None = None
+    conn: sqlite3.Connection,
+    updates: dict[str, Any],
+    raw_cv_text: str | None = None,
+    cv_sections: dict[str, Any] | None = None,
+    cv_layout_meta: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     current = conn.execute("SELECT * FROM profiles ORDER BY id ASC LIMIT 1").fetchone()
     if current is None:
@@ -101,6 +111,10 @@ def update_profile(
             mapping[col] = json.dumps(updates[key])
     if raw_cv_text is not None:
         mapping["raw_cv_text"] = raw_cv_text
+    if cv_sections is not None:
+        mapping["cv_sections_json"] = json.dumps(cv_sections)
+    if cv_layout_meta is not None:
+        mapping["cv_layout_meta_json"] = json.dumps(cv_layout_meta)
     mapping["updated_at"] = utc_now()
 
     set_clause = ", ".join(f"{col} = ?" for col in mapping)
@@ -109,6 +123,104 @@ def update_profile(
         conn.execute(f"UPDATE profiles SET {set_clause} WHERE id = ?", values)
         record_event(conn, "profile", pid, "profile_updated", "Candidate profile updated")
     return get_profile(conn)
+
+
+def save_cv_revision(
+    conn: sqlite3.Connection,
+    *,
+    profile_id: int,
+    job_id: int | None,
+    title: str,
+    tailored_text: str,
+    sections: dict[str, Any],
+    ats_audit: dict[str, Any],
+    application_id: int | None = None,
+) -> dict[str, Any]:
+    now = utc_now()
+    with conn:
+        cur = conn.execute(
+            """
+            INSERT INTO cv_revisions (
+                profile_id, job_id, application_id, title, tailored_text,
+                sections_json, ats_audit_json, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                profile_id,
+                job_id,
+                application_id,
+                title,
+                tailored_text,
+                json.dumps(sections),
+                json.dumps(ats_audit),
+                now,
+                now,
+            ),
+        )
+        rev_id = int(cur.lastrowid)
+        record_event(conn, "cv_revision", rev_id, "cv_tailored", f"Saved tailored CV: {title}")
+    return get_cv_revision(conn, rev_id)
+
+
+def _row_to_cv_revision(row: sqlite3.Row) -> dict[str, Any]:
+    return {
+        "id": row["id"],
+        "profile_id": row["profile_id"],
+        "job_id": row["job_id"],
+        "application_id": row["application_id"],
+        "title": row["title"],
+        "tailored_text": row["tailored_text"],
+        "sections": _loads(row["sections_json"], {}),
+        "ats_audit": _loads(row["ats_audit_json"], {}),
+        "created_at": row["created_at"],
+        "updated_at": row["updated_at"],
+    }
+
+
+def get_cv_revision(conn: sqlite3.Connection, revision_id: int) -> dict[str, Any]:
+    row = conn.execute("SELECT * FROM cv_revisions WHERE id = ?", (revision_id,)).fetchone()
+    if row is None:
+        raise KeyError(f"CV revision {revision_id} not found")
+    return _row_to_cv_revision(row)
+
+
+def list_cv_revisions(
+    conn: sqlite3.Connection, *, job_id: int | None = None, limit: int = 50
+) -> list[dict[str, Any]]:
+    if job_id is not None:
+        rows = conn.execute(
+            "SELECT * FROM cv_revisions WHERE job_id = ? ORDER BY updated_at DESC, id DESC LIMIT ?",
+            (job_id, limit),
+        ).fetchall()
+    else:
+        rows = conn.execute(
+            "SELECT * FROM cv_revisions ORDER BY updated_at DESC, id DESC LIMIT ?",
+            (limit,),
+        ).fetchall()
+    return [_row_to_cv_revision(r) for r in rows]
+
+
+def get_or_create_alert_source(conn: sqlite3.Connection, provider: str) -> int:
+    """Ensure a local manual source exists for imported job alerts from ``provider``."""
+    label = f"Job Alerts ({provider.title()})"
+    row = conn.execute(
+        "SELECT id FROM sources WHERE adapter_type = 'manual' AND name = ? LIMIT 1",
+        (label,),
+    ).fetchone()
+    if row is not None:
+        return int(row["id"])
+    now = utc_now()
+    with conn:
+        cur = conn.execute(
+            """
+            INSERT INTO sources (
+                name, adapter_type, config_json, rate_limit_seconds,
+                enabled, last_run_at, last_status, created_at, updated_at
+            ) VALUES (?, 'manual', ?, 1.0, 1, ?, 'ok', ?, ?)
+            """,
+            (label, json.dumps({"alert_provider": provider}), now, now, now),
+        )
+        return int(cur.lastrowid)
 
 
 def list_search_profiles(conn: sqlite3.Connection) -> list[dict[str, Any]]:

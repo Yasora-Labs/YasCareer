@@ -30,10 +30,17 @@ ALLOWED_ADAPTER_TYPES = frozenset(
         "personio",
         "lever",
         "jsonld",
+        "ashby",
+        "smartrecruiters",
+        "workable",
+        "adzuna",
+        "jooble",
     }
 )
 # Company-owned ATS feeds: the canonical copy of a job when an aggregator lists it too.
-DIRECT_ATS_ADAPTERS = frozenset({"greenhouse", "lever", "personio", "jsonld"})
+DIRECT_ATS_ADAPTERS = frozenset(
+    {"greenhouse", "lever", "personio", "jsonld", "ashby", "smartrecruiters", "workable"}
+)
 # These return a company's complete open-role list, so a role missing from a fresh,
 # non-truncated, non-empty fetch has been withdrawn.
 COMPLETE_LISTING_ADAPTERS = DIRECT_ATS_ADAPTERS
@@ -204,6 +211,10 @@ def _infer_languages(text: str) -> list[str]:
         langs.append("en")
     if re.search(r"\b(german|deutsch)\b", lower):
         langs.append("de")
+    if re.search(r"\b(french|français|francais|französisch)\b", lower):
+        langs.append("fr")
+    if re.search(r"\b(dutch|nederlands|niederländisch)\b", lower):
+        langs.append("nl")
     if not langs and lower:
         langs.append("en")
     return langs
@@ -225,6 +236,15 @@ def _infer_country(location: str) -> str:
     )
     if any(tok in lower for tok in de_cities):
         return "DE"
+    if any(tok in lower for tok in ("austria", "österreich", "vienna", "wien")):
+        return "AT"
+    if any(tok in lower for tok in ("switzerland", "schweiz", "zurich", "zürich", "geneva")):
+        return "CH"
+    nl_places = ("netherlands", "nederland", "amsterdam", "rotterdam", "utrecht")
+    if any(tok in lower for tok in nl_places):
+        return "NL"
+    if any(tok in lower for tok in ("france", "paris", "lyon", "marseille", "toulouse")):
+        return "FR"
     if "worldwide" in lower or "anywhere" in lower or "global" in lower:
         return "GLOBAL"
     if "europe" in lower or "eu" == lower.strip():
@@ -296,7 +316,17 @@ def request_headers(adapter_type: str) -> dict[str, str]:
         return {"X-API-Key": BUNDESAGENTUR_API_KEY, "Accept": "application/json"}
     if adapter_type in ("feed", "personio"):
         return {"Accept": "application/rss+xml, application/atom+xml, application/xml, */*;q=0.5"}
-    if adapter_type in ("arbeitnow", "remotive", "greenhouse", "lever"):
+    if adapter_type in (
+        "arbeitnow",
+        "remotive",
+        "greenhouse",
+        "lever",
+        "ashby",
+        "smartrecruiters",
+        "workable",
+        "adzuna",
+        "jooble",
+    ):
         return {"Accept": "application/json"}
     return {}
 
@@ -575,6 +605,8 @@ async def validate_source_connection(
 
     if url is None:
         return {"ok": True, "status": "manual", "message": "Manual local source ready."}
+    if adapter_type == "jooble":
+        return {"ok": True, "status": "ok", "message": "Jooble API endpoint configured."}
 
     owns_client = client is None
     if client is None:
@@ -652,6 +684,14 @@ async def fetch_source_jobs(
             limiter=limiter,
             sleep=sleep,
         )
+    if adapter_type == "jooble":
+        return await regional_adapters.fetch_jooble_jobs(
+            config,
+            limit=limit,
+            rate_limit_seconds=rate_limit_seconds,
+            client=client,
+            limiter=limiter,
+        )
 
     url = resolve_source_url(adapter_type, config, limit=limit)
     assert url is not None
@@ -698,4 +738,12 @@ async def fetch_source_jobs(
         return regional_adapters.parse_personio_xml(resp.content, config, limit=limit)
     if adapter_type == "feed":
         return regional_adapters.parse_feed(resp.content, config, feed_url=url, limit=limit)
+    if adapter_type == "ashby":
+        return regional_adapters.parse_ashby_payload(_json(), config, limit=limit)
+    if adapter_type == "smartrecruiters":
+        return regional_adapters.parse_smartrecruiters_payload(_json(), config, limit=limit)
+    if adapter_type == "workable":
+        return regional_adapters.parse_workable_payload(_json(), config, limit=limit)
+    if adapter_type == "adzuna":
+        return regional_adapters.parse_adzuna_payload(_json(), config, limit=limit)
     return []
