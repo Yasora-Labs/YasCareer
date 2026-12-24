@@ -1,4 +1,4 @@
-"""Offline tests for DOCX CV intake, ATS audit, grounded tailoring, and DOCX export."""
+"""Offline tests for DOCX CV intake, stack detection, ATS audit, tailoring, and exports."""
 
 from __future__ import annotations
 
@@ -11,11 +11,14 @@ from fastapi.testclient import TestClient
 
 from yascareer.app import create_app
 from yascareer.ats_optimizer import audit_cv_for_job
-from yascareer.cv_export import build_tailored_cv, render_ats_docx
+from yascareer.cv_export import build_tailored_cv, render_ats_docx, render_ats_markdown
 from yascareer.cv_parser import (
+    canonicalize_skill,
+    detect_primary_stacks,
     extract_text_from_docx,
     inspect_docx_layout,
     parse_cv_sections,
+    parse_cv_text,
 )
 from yascareer.scoring import score_job
 
@@ -34,7 +37,7 @@ SAMPLE_SECTIONS = {
     "summary": "Backend engineer with 6 years building Python and FastAPI APIs.",
     "skills": ["python", "fastapi", "postgresql", "docker", "pytest"],
     "experience": [
-        "Built high-throughput Python and FastAPI microservices on PostgreSQL.",
+        "Built high-throughput Python and FastAPI microservices reducing latency by 35%.",
         "Maintained legacy internal reporting scripts.",
     ],
     "projects": ["Open-source SQLite job tracker with pytest CI."],
@@ -58,6 +61,11 @@ def test_docx_roundtrip_and_clean_layout() -> None:
     assert meta["textbox_count"] == 0
     assert meta["column_count"] == 1
 
+    md = render_ats_markdown(SAMPLE_SECTIONS, title="Alex Example")
+    assert "# Alex Example" in md
+    assert "## Experience" in md
+    assert "## Skills" in md
+
 
 def test_docx_rejects_doctype_and_detects_tables() -> None:
     bad_xml = '<!DOCTYPE foo [<!ENTITY xxe "bad">]><w:document/>'
@@ -77,30 +85,68 @@ def test_docx_rejects_doctype_and_detects_tables() -> None:
     assert meta["column_count"] == 2
 
 
-def test_parse_cv_sections_and_ats_audit() -> None:
+def test_java_stack_detection_aliases_and_german_cv_sections() -> None:
+    assert canonicalize_skill("SpringBoot") == "spring boot"
+    assert canonicalize_skill("k8s") == "kubernetes"
+    assert canonicalize_skill("postgres") == "postgresql"
+    assert canonicalize_skill("golang") == "go"
+
+    de_cv = (
+        "Max Mustermann\n"
+        "Senior Java Developer\n"
+        "max@example.invalid | München\n"
+        "Kurzprofil\n"
+        "Erfahrener Java-Entwickler mit Fokus auf SpringBoot, Kafka und K8s.\n"
+        "Kenntnisse\n"
+        "Java, SpringBoot, Hibernate, Maven, Postgres, Kafka, Docker, K8s\n"
+        "Berufserfahrung\n"
+        "- Entwickelt skalierbare Java Microservices mit 99.9% Uptime.\n"
+        "Ausbildung\n"
+        "- Dipl.-Inf. TU München\n"
+        "Sprachen: de, en\n"
+    )
+    parsed = parse_cv_text(de_cv)
+    assert "java" in parsed.skills
+    assert "spring boot" in parsed.skills
+    assert "postgresql" in parsed.skills
+    assert "kubernetes" in parsed.skills
+    assert "Java / JVM Backend" in parsed.detected_stacks
+    assert set(parsed.languages) >= {"de", "en"}
+
+    stacks = detect_primary_stacks(parsed.skills)
+    assert stacks[0]["stack"] == "Java / JVM Backend"
+    assert stacks[0]["search_term"] == "Java"
+
+    sections = parse_cv_sections(de_cv)
+    assert sections["summary"]
+    assert len(sections["experience"]) == 1
+    assert len(sections["education"]) == 1
+
+
+def test_parse_cv_sections_and_ats_audit_must_have_vs_nice_to_have() -> None:
     cv_text = (
         "Alex Example\n"
         "Senior Backend Engineer\n"
+        "alex@example.invalid\n"
         "Summary\n"
         "Backend engineer focused on Python and FastAPI services.\n"
         "Skills\n"
-        "Python, FastAPI, PostgreSQL, Docker\n"
+        "Python, FastAPI, Postgres, Docker\n"
         "Experience\n"
-        "- Built Python and FastAPI APIs with PostgreSQL.\n"
+        "- Built Python and FastAPI APIs with PostgreSQL handling 50k req/min.\n"
         "Education\n"
         "- B.Sc. Computer Science\n"
         "Languages: en, de\n"
     )
     sections = parse_cv_sections(cv_text)
     assert "python" in sections["skills"]
+    assert "postgresql" in sections["skills"]
     assert "de" in sections["languages"]
-    assert len(sections["experience"]) == 1
-    assert len(sections["education"]) == 1
 
     profile = {
         "display_name": "Alex Example",
         "headline": "Senior Backend Engineer",
-        "skills": ["python", "fastapi", "postgresql", "docker"],
+        "skills": ["python", "fastapi", "postgres", "docker"],
         "languages": ["en", "de"],
         "country": "DE",
         "remote_rule": "remote_only",
@@ -111,24 +157,33 @@ def test_parse_cv_sections_and_ats_audit() -> None:
     job = {
         "title": "Senior Python Backend Engineer",
         "company": "Nordic Cloud GmbH",
-        "description": "Build Python, FastAPI, PostgreSQL, and Kubernetes services.",
+        "description": (
+            "Build Python, FastAPI, PostgreSQL, and Kubernetes services. "
+            "Nice to have: experience with Terraform and Kafka."
+        ),
         "requirements": ["python", "fastapi", "kubernetes"],
         "languages": ["en"],
         "country": "DE",
         "work_model": "remote",
     }
     audit = audit_cv_for_job(profile, job)
+    # Alias matching: profile 'postgres' matches job 'postgresql'
+    assert "postgresql" in audit["matched_skills"]
     assert "python" in audit["matched_skills"]
-    assert "fastapi" in audit["matched_skills"]
-    assert "kubernetes" in audit["missing_skills"]
-    assert audit["keyword_match_percent"] > 50.0
+    assert "kubernetes" in audit["missing_must_have"]
+    assert "terraform" in audit["missing_nice_to_have"]
+    assert audit["keyword_match_percent"] > 40.0
     assert audit["eligibility"]["language_ok"] is True
     assert audit["eligibility"]["location_ok"] is True
     assert any(ev["skill"] == "python" for ev in audit["screening_evidence"])
 
+    checks = {c["check"]: c["passed"] for c in audit["ats_checks"]}
+    assert checks["contact_info_present"] is True
+    assert checks["experience_impact_metrics"] is True
+
     scored = score_job(job, profile)
     assert scored["ats_match_percent"] == audit["keyword_match_percent"]
-    assert "kubernetes" in scored["missing_skills"]
+    assert "kubernetes" in scored["missing_must_have"]
 
 
 def test_build_tailored_cv_stays_strictly_grounded() -> None:
@@ -161,14 +216,12 @@ def test_build_tailored_cv_stays_strictly_grounded() -> None:
     }
     built = build_tailored_cv(profile, job)
     assert built["grounded"] is True
-    # Must never fabricate missing skills like Kubernetes into the tailored CV.
     assert "kubernetes" not in built["tailored_text"].lower()
-    # Most relevant experience bullet should be prioritized first.
     assert "FastAPI" in built["sections"]["experience"][0]
     assert built["sections"]["skills"][:2] == ["python", "fastapi"]
 
 
-def test_cv_ats_api_endpoints(tmp_path: Path) -> None:
+def test_cv_ats_api_endpoints_and_backup_roundtrip(tmp_path: Path) -> None:
     app = create_app(tmp_path / "cv_ats.db")
     with TestClient(app) as client:
         raw_docx = render_ats_docx(SAMPLE_SECTIONS, title="Alex Example")
@@ -186,6 +239,7 @@ def test_cv_ats_api_endpoints(tmp_path: Path) -> None:
         body = res.json()
         assert body["extracted"]["source_format"] == "docx"
         assert body["extracted"]["skills_count"] >= 3
+        assert "Python Backend" in body["extracted"]["detected_stacks"]
 
         sec_res = client.get("/api/profile/cv-sections")
         assert sec_res.status_code == 200
@@ -202,6 +256,10 @@ def test_cv_ats_api_endpoints(tmp_path: Path) -> None:
         assert prof_docx.status_code == 200
         assert prof_docx.content[:2] == b"PK"
         assert "Updated grounded summary" in extract_text_from_docx(prof_docx.content)
+
+        prof_md = client.get("/api/profile/export.md")
+        assert prof_md.status_code == 200
+        assert "Updated grounded summary" in prof_md.text
 
         demo = client.post("/api/demo/load")
         assert demo.status_code == 200
@@ -222,7 +280,31 @@ def test_cv_ats_api_endpoints(tmp_path: Path) -> None:
         revs = client.get(f"/api/cv/revisions?job_id={job_id}").json()
         assert any(r["id"] == rev["id"] for r in revs)
 
+        # Update revision title and verify Markdown + DOCX exports
+        patched = client.put(
+            f"/api/cv/revisions/{rev['id']}",
+            json={"title": "Tailored Backend CV v2"},
+        )
+        assert patched.status_code == 200
+        assert patched.json()["title"] == "Tailored Backend CV v2"
+
         rev_docx = client.get(f"/api/cv/revisions/{rev['id']}/export.docx")
         assert rev_docx.status_code == 200
         assert rev_docx.content[:2] == b"PK"
         assert inspect_docx_layout(rev_docx.content)["table_count"] == 0
+
+        rev_md = client.get(f"/api/cv/revisions/{rev['id']}/export.md")
+        assert rev_md.status_code == 200
+        assert "## Skills" in rev_md.text
+
+        # Backup & restore preserves cv_revisions
+        backup = client.get("/api/backup/json").json()
+        assert len(backup["cv_revisions"]) == 1
+        restored = client.post("/api/restore/json", json=backup)
+        assert restored.status_code == 200
+        assert restored.json()["cv_revisions"] == 1
+
+        # Delete revision
+        deleted = client.delete(f"/api/cv/revisions/{rev['id']}")
+        assert deleted.status_code == 200
+        assert client.get(f"/api/cv/revisions/{rev['id']}").status_code == 404

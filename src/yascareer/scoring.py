@@ -5,7 +5,8 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from yascareer.ats_optimizer import audit_cv_for_job
+from yascareer.ats_optimizer import _contains_canonical, audit_cv_for_job
+from yascareer.cv_parser import canonicalize_skill
 
 DEFAULT_WEIGHTS: dict[str, float] = {
     "skills": 0.40,
@@ -40,7 +41,7 @@ def score_job(
     title_lower = str(job.get("title") or "").lower()
     desc_lower = str(job.get("description") or "").lower()
     combined_text = f"{title_lower} {desc_lower}"
-    job_reqs = {str(r).lower() for r in (job.get("requirements") or [])}
+    job_reqs = {canonicalize_skill(str(r)) for r in (job.get("requirements") or [])}
 
     # 1. Exclusions check
     exclusions = [
@@ -48,13 +49,15 @@ def score_job(
     ]
     exclusion_hits = [ex for ex in exclusions if re.search(rf"\b{re.escape(ex)}\b", combined_text)]
 
-    # 2. Skills match
-    prof_skills = [str(s).strip().lower() for s in (profile.get("skills") or []) if str(s).strip()]
+    # 2. Skills match (alias-aware)
+    prof_skills = [
+        canonicalize_skill(str(s)) for s in (profile.get("skills") or []) if str(s).strip()
+    ]
+    prof_skills = list(dict.fromkeys(prof_skills))
     matched_skills: list[str] = []
     unmatched_skills: list[str] = []
     for skill in prof_skills:
-        pat = r"(?<![a-z0-9])" + re.escape(skill) + r"(?![a-z0-9])"
-        if skill in job_reqs or re.search(pat, combined_text):
+        if skill in job_reqs or _contains_canonical(combined_text, skill):
             matched_skills.append(skill)
         else:
             unmatched_skills.append(skill)
@@ -188,6 +191,8 @@ def score_job(
         },
         "matched_skills": matched_skills,
         "missing_skills": ats["missing_skills"],
+        "missing_must_have": ats["missing_must_have"],
+        "missing_nice_to_have": ats["missing_nice_to_have"],
         "ats_match_percent": ats["keyword_match_percent"],
         "ats_score": ats["ats_score"],
         "cv_evidence": ats["screening_evidence"],

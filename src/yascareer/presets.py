@@ -6,7 +6,9 @@ import json
 import sqlite3
 from dataclasses import dataclass, field
 from typing import Any
+from urllib.parse import quote_plus
 
+from yascareer.cv_parser import detect_primary_stacks
 from yascareer.db import utc_now
 
 
@@ -28,24 +30,54 @@ PACKS: dict[str, dict[str, Any]] = {
         "description": "Bundesagentur für Arbeit (public Jobsuche) and Arbeitnow.",
     },
     "uk": {
-        "label": "United Kingdom pack",
-        "countries": ["UK", "GB"],
-        "description": "Public UK & Europe-friendly tech feeds (Remotive Software Dev & WWR).",
+        "label": "United Kingdom & Ireland pack",
+        "countries": ["UK", "GB", "IE"],
+        "description": "Public UK/IE & Europe-friendly tech feeds (Remotive & WWR).",
     },
     "us": {
         "label": "United States pack",
         "countries": ["US"],
         "description": "Public US & Americas remote tech feeds (Remotive, WWR DevOps/Programming).",
     },
+    "canada": {
+        "label": "Canada pack",
+        "countries": ["CA"],
+        "description": "Public Canada & North America remote tech feeds (Remotive & WWR).",
+    },
     "netherlands": {
-        "label": "Netherlands pack",
-        "countries": ["NL"],
-        "description": "Public European & Netherlands tech feeds (Arbeitnow & Remotive EU).",
+        "label": "Netherlands & Benelux pack",
+        "countries": ["NL", "BE"],
+        "description": "Public European & Benelux tech feeds (Arbeitnow & Remotive EU).",
     },
     "france": {
         "label": "France pack",
         "countries": ["FR"],
-        "description": "Public France & European tech feeds (Remotive & Arbeitnow EU).",
+        "description": "Public France & European tech feeds (Remotive & WWR Full-Stack).",
+    },
+    "nordics": {
+        "label": "Nordics pack (SE, NO, DK, FI)",
+        "countries": ["SE", "NO", "DK", "FI"],
+        "description": "Public Nordic & Europe remote tech feeds (Remotive EU & WWR).",
+    },
+    "spain_portugal": {
+        "label": "Spain & Portugal pack",
+        "countries": ["ES", "PT"],
+        "description": "Public Iberia & Europe remote tech feeds (Remotive & WWR).",
+    },
+    "italy": {
+        "label": "Italy pack",
+        "countries": ["IT"],
+        "description": "Public Italy & Europe remote tech feeds (Remotive & WWR).",
+    },
+    "poland_cee": {
+        "label": "Poland & CEE pack (PL, CZ, HU, RO)",
+        "countries": ["PL", "CZ", "HU", "RO"],
+        "description": "Public Central/Eastern Europe remote tech feeds (Remotive EU & WWR).",
+    },
+    "australia_nz": {
+        "label": "Australia & New Zealand pack",
+        "countries": ["AU", "NZ"],
+        "description": "Public APAC & Australia/NZ remote tech feeds (Remotive & WWR).",
     },
     "global_remote": {
         "label": "Global remote pack",
@@ -60,10 +92,26 @@ COUNTRY_TO_PACK: dict[str, str] = {
     "CH": "germany",
     "UK": "uk",
     "GB": "uk",
+    "IE": "uk",
     "US": "us",
     "USA": "us",
+    "CA": "canada",
     "NL": "netherlands",
+    "BE": "netherlands",
     "FR": "france",
+    "SE": "nordics",
+    "NO": "nordics",
+    "DK": "nordics",
+    "FI": "nordics",
+    "ES": "spain_portugal",
+    "PT": "spain_portugal",
+    "IT": "italy",
+    "PL": "poland_cee",
+    "CZ": "poland_cee",
+    "HU": "poland_cee",
+    "RO": "poland_cee",
+    "AU": "australia_nz",
+    "NZ": "australia_nz",
     "GLOBAL": "global_remote",
     "EU": "global_remote",
 }
@@ -85,6 +133,15 @@ PRESETS: tuple[SourcePreset, ...] = (
         "bundesagentur",
         "Official job exchange, software roles with Homeoffice, last 14 days.",
         {"was": "Software", "homeoffice": True, "published_since_days": 14},
+        rate_limit_seconds=3.0,
+    ),
+    SourcePreset(
+        "de_bundesagentur_java_homeoffice",
+        "Bundesagentur: Java & JVM, Homeoffice",
+        "germany",
+        "bundesagentur",
+        "Official job exchange, Java/Spring roles with Homeoffice, last 14 days.",
+        {"was": "Java", "homeoffice": True, "published_since_days": 14},
         rate_limit_seconds=3.0,
     ),
     SourcePreset(
@@ -136,6 +193,14 @@ PRESETS: tuple[SourcePreset, ...] = (
         rate_limit_seconds=5.0,
     ),
     SourcePreset(
+        "ca_remotive_na",
+        "Remotive: Canada & North America Remote",
+        "canada",
+        "remotive",
+        "Public Remotive feed filtered for Canada/North America remote roles.",
+        {"url": "https://remotive.com/api/remote-jobs?search=Canada"},
+    ),
+    SourcePreset(
         "nl_arbeitnow_eu",
         "Arbeitnow (EU / Netherlands friendly)",
         "netherlands",
@@ -170,6 +235,46 @@ PRESETS: tuple[SourcePreset, ...] = (
             "remote_only": True,
         },
         rate_limit_seconds=5.0,
+    ),
+    SourcePreset(
+        "nordics_remotive_eu",
+        "Remotive: Nordics & EMEA Remote",
+        "nordics",
+        "remotive",
+        "Public Remotive feed filtered for EMEA/Nordics remote engineering roles.",
+        {"url": "https://remotive.com/api/remote-jobs?search=EMEA"},
+    ),
+    SourcePreset(
+        "iberia_remotive_es",
+        "Remotive: Spain, Portugal & Europe Remote",
+        "spain_portugal",
+        "remotive",
+        "Public Remotive feed filtered for Spain/Europe remote roles.",
+        {"url": "https://remotive.com/api/remote-jobs?search=Spain"},
+    ),
+    SourcePreset(
+        "it_remotive_eu",
+        "Remotive: Italy & Europe Remote",
+        "italy",
+        "remotive",
+        "Public Remotive feed filtered for Italy/Europe remote roles.",
+        {"url": "https://remotive.com/api/remote-jobs?search=Italy"},
+    ),
+    SourcePreset(
+        "cee_remotive_pl",
+        "Remotive: Poland & CEE Remote",
+        "poland_cee",
+        "remotive",
+        "Public Remotive feed filtered for Poland/CEE remote roles.",
+        {"url": "https://remotive.com/api/remote-jobs?search=Poland"},
+    ),
+    SourcePreset(
+        "apac_remotive_au",
+        "Remotive: Australia & APAC Remote",
+        "australia_nz",
+        "remotive",
+        "Public Remotive feed filtered for Australia/APAC remote roles.",
+        {"url": "https://remotive.com/api/remote-jobs?search=Australia"},
     ),
     SourcePreset(
         "global_remotive",
@@ -305,4 +410,64 @@ def apply_country_defaults(
         "country": str(country_code or "").strip().upper() or "GLOBAL",
         "packs_enabled": packs_enabled,
         "source_ids": source_ids,
+    }
+
+
+def apply_profile_source_defaults(
+    conn: sqlite3.Connection,
+    *,
+    country_code: str,
+    skills: list[str],
+    include_global: bool = True,
+) -> dict[str, Any]:
+    """Enable country pack AND auto-configure stack-specific public feeds from user skills."""
+    base = apply_country_defaults(conn, country_code, include_global=include_global)
+    stacks = detect_primary_stacks(skills, max_stacks=2)
+    stack_sources: list[dict[str, Any]] = []
+    country_upper = str(country_code or "").strip().upper()
+    now = utc_now()
+
+    with conn:
+        for st in stacks:
+            term = str(st["search_term"])
+            if country_upper in ("DE", "AT", "CH"):
+                adapter_type = "bundesagentur"
+                name = f"Bundesagentur: {term} (Auto stack)"
+                cfg = {"was": term, "homeoffice": True, "published_since_days": 14}
+                rate = 3.0
+            else:
+                adapter_type = "remotive"
+                name = f"Remotive: {term} (Auto stack)"
+                cfg = {"url": f"https://remotive.com/api/remote-jobs?search={quote_plus(term)}"}
+                rate = 2.0
+
+            existing = conn.execute(
+                "SELECT id FROM sources WHERE adapter_type = ? AND name = ? LIMIT 1",
+                (adapter_type, name),
+            ).fetchone()
+            if existing is not None:
+                sid = int(existing["id"])
+                conn.execute(
+                    "UPDATE sources SET enabled = 1, updated_at = ? WHERE id = ?",
+                    (now, sid),
+                )
+            else:
+                cur = conn.execute(
+                    """
+                    INSERT INTO sources (
+                        name, adapter_type, config_json, rate_limit_seconds,
+                        enabled, created_at, updated_at
+                    ) VALUES (?, ?, ?, ?, 1, ?, ?)
+                    """,
+                    (name, adapter_type, json.dumps(cfg), rate, now, now),
+                )
+                sid = int(cur.lastrowid)
+            if sid not in base["source_ids"]:
+                base["source_ids"].append(sid)
+            stack_sources.append({"source_id": sid, "name": name, "stack": st["stack"]})
+
+    return {
+        **base,
+        "detected_stacks": stacks,
+        "stack_sources": stack_sources,
     }

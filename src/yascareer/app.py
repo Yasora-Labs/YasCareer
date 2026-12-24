@@ -47,7 +47,7 @@ from yascareer.backup import (
     update_settings,
 )
 from yascareer.browser_adapter import get_browser_engine_status
-from yascareer.cv_export import build_tailored_cv, render_ats_docx
+from yascareer.cv_export import build_tailored_cv, render_ats_docx, render_ats_markdown
 from yascareer.cv_parser import (
     DocxLimitError,
     PdfLimitError,
@@ -72,6 +72,7 @@ from yascareer.models import (
     ApplicationSubmitRequest,
     ApplicationUpdate,
     CountryPackApply,
+    CVRevisionUpdate,
     CVSectionsUpdate,
     CVTailorRequest,
     EmailImportRequest,
@@ -91,10 +92,16 @@ from yascareer.models import (
     UpdateSkip,
     UpdateToken,
 )
-from yascareer.presets import apply_country_defaults, list_packs, set_presets_enabled
+from yascareer.presets import (
+    apply_country_defaults,
+    apply_profile_source_defaults,
+    list_packs,
+    set_presets_enabled,
+)
 from yascareer.reminders import build_reminders
 from yascareer.repository import (
     _row_to_job,
+    delete_cv_revision,
     get_cv_revision,
     get_dashboard_stats,
     get_or_create_alert_source,
@@ -105,6 +112,7 @@ from yascareer.repository import (
     record_event,
     save_cv_revision,
     search_jobs,
+    update_cv_revision,
     update_profile,
     upsert_jobs,
 )
@@ -186,7 +194,6 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
 
     @app.middleware("http")
     async def add_security_headers(request: Request, call_next):
-        # DNS-rebinding guard: only loopback (or explicitly allowed) Host values.
         allowed = _allowed_hosts()
         host = request.headers.get("host", "")
         if _hostname(host) not in allowed:
@@ -194,7 +201,6 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                 request, JSONResponse({"detail": "Host not allowed"}, status_code=403)
             )
         if request.method not in _SAFE_METHODS:
-            # CSRF guard: browsers always send Origin on cross-site writes.
             origin = request.headers.get("origin")
             if origin is not None:
                 parsed_origin = urlparse(origin)
@@ -234,6 +240,21 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         if row is None:
             raise HTTPException(status_code=404, detail="Job not found")
         return _row_to_job(row)
+
+    def _profile_export_sections() -> dict[str, Any]:
+        profile = get_profile(app.state.db)
+        sections = dict(
+            profile.get("cv_sections")
+            or (parse_cv_sections(profile["raw_cv_text"]) if profile.get("raw_cv_text") else {})
+        )
+        sections.setdefault("display_name", profile.get("display_name") or "Candidate")
+        if profile.get("headline") and not sections.get("headline"):
+            sections["headline"] = profile["headline"]
+        if profile.get("skills") and not sections.get("skills"):
+            sections["skills"] = profile["skills"]
+        if profile.get("languages") and not sections.get("languages"):
+            sections["languages"] = profile["languages"]
+        return sections
 
     @app.get("/", include_in_schema=False)
     def index() -> FileResponse:
@@ -401,16 +422,13 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         tables = ("profiles", "sources", "jobs", "applications", "interviews", "events")
         conn = app.state.db
         if dry_run:
-            # Preview only: what the backup holds vs what would be replaced.
             incoming = {t: len(payload.get(t) or []) for t in tables}
             current = {t: conn.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in tables}
             return {"dry_run": True, "backup": incoming, "current": current}
         try:
-            # Automatic safety copy of the current data before it is replaced.
             safety = Path(app.state.db_path).parent / (
                 f"pre-restore-{utc_now().replace(':', '-')}-{uuid.uuid4().hex[:6]}.json"
             )
-            # Created 0600 atomically (O_EXCL, no symlink follow): holds CV text and drafts.
             fd = os.open(
                 safety,
                 os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0),
@@ -544,6 +562,7 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             "profile": updated,
             "extracted": {
                 "skills_count": len(parsed.skills),
+                "detected_stacks": parsed.detected_stacks,
                 "source_format": layout_meta.get("source_format", "text"),
                 "sections": sections,
                 "layout_meta": layout_meta,
@@ -575,23 +594,22 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
 
     @app.get("/api/profile/export.docx")
     def api_export_profile_docx() -> Response:
-        profile = get_profile(app.state.db)
-        sections = dict(
-            profile.get("cv_sections")
-            or (parse_cv_sections(profile["raw_cv_text"]) if profile.get("raw_cv_text") else {})
-        )
-        sections.setdefault("display_name", profile.get("display_name") or "Candidate")
-        if profile.get("headline") and not sections.get("headline"):
-            sections["headline"] = profile["headline"]
-        if profile.get("skills") and not sections.get("skills"):
-            sections["skills"] = profile["skills"]
-        if profile.get("languages") and not sections.get("languages"):
-            sections["languages"] = profile["languages"]
+        sections = _profile_export_sections()
         docx_bytes = render_ats_docx(sections, title=str(sections["display_name"]))
         return Response(
             content=docx_bytes,
             media_type=_DOCX_MIME,
             headers={"Content-Disposition": 'attachment; filename="yascareer-cv-ats.docx"'},
+        )
+
+    @app.get("/api/profile/export.md", response_class=PlainTextResponse)
+    def api_export_profile_markdown() -> PlainTextResponse:
+        sections = _profile_export_sections()
+        md = render_ats_markdown(sections, title=str(sections["display_name"]))
+        return PlainTextResponse(
+            content=md,
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="yascareer-cv-ats.md"'},
         )
 
     @app.get("/api/jobs/{job_id}/ats-audit")
@@ -639,6 +657,27 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         except KeyError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
 
+    @app.put("/api/cv/revisions/{revision_id}")
+    def api_update_cv_revision(revision_id: int, payload: CVRevisionUpdate) -> dict[str, Any]:
+        try:
+            return update_cv_revision(
+                app.state.db,
+                revision_id,
+                title=payload.title,
+                tailored_text=payload.tailored_text,
+                sections=payload.sections,
+            )
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    @app.delete("/api/cv/revisions/{revision_id}")
+    def api_delete_cv_revision(revision_id: int) -> dict[str, int]:
+        try:
+            delete_cv_revision(app.state.db, revision_id)
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        return {"deleted": revision_id}
+
     @app.get("/api/cv/revisions/{revision_id}/export.docx")
     def api_export_cv_revision_docx(revision_id: int) -> Response:
         try:
@@ -650,6 +689,20 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         return Response(
             content=docx_bytes,
             media_type=_DOCX_MIME,
+            headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+        )
+
+    @app.get("/api/cv/revisions/{revision_id}/export.md", response_class=PlainTextResponse)
+    def api_export_cv_revision_markdown(revision_id: int) -> PlainTextResponse:
+        try:
+            rev = get_cv_revision(app.state.db, revision_id)
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        md = render_ats_markdown(rev["sections"], title=rev["title"] or "Curriculum Vitae")
+        filename = f"yascareer-cv-revision-{revision_id}.md"
+        return PlainTextResponse(
+            content=md,
+            media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": f'attachment; filename="{filename}"'},
         )
 
@@ -844,9 +897,18 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
 
     @app.post("/api/sources/presets/country")
     def api_apply_country_pack(payload: CountryPackApply) -> dict[str, Any]:
-        result = apply_country_defaults(
-            app.state.db, payload.country, include_global=payload.include_global
-        )
+        if payload.auto_stack:
+            profile = get_profile(app.state.db)
+            result = apply_profile_source_defaults(
+                app.state.db,
+                country_code=payload.country,
+                skills=profile.get("skills") or [],
+                include_global=payload.include_global,
+            )
+        else:
+            result = apply_country_defaults(
+                app.state.db, payload.country, include_global=payload.include_global
+            )
         return {**result, "packs": list_packs(app.state.db)}
 
     @app.post("/api/sources/detect")

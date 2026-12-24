@@ -207,52 +207,81 @@ def _infer_travel(text: str) -> int | None:
 def _infer_languages(text: str) -> list[str]:
     lower = text.lower()
     langs: list[str] = []
-    if re.search(r"\b(english|englisch)\b", lower):
-        langs.append("en")
-    if re.search(r"\b(german|deutsch)\b", lower):
-        langs.append("de")
-    if re.search(r"\b(french|français|francais|französisch)\b", lower):
-        langs.append("fr")
-    if re.search(r"\b(dutch|nederlands|niederländisch)\b", lower):
-        langs.append("nl")
+    checks = (
+        ("en", r"\b(english|englisch)\b"),
+        ("de", r"\b(german|deutsch)\b"),
+        ("fr", r"\b(french|français|francais|französisch)\b"),
+        ("nl", r"\b(dutch|nederlands|niederländisch)\b"),
+        ("es", r"\b(spanish|español|espanol|spanisch)\b"),
+        ("it", r"\b(italian|italiano|italienisch)\b"),
+        ("pl", r"\b(polish|polski|polnisch)\b"),
+        ("sv", r"\b(swedish|svenska|schwedisch)\b"),
+        ("pt", r"\b(portuguese|português|portugiesisch)\b"),
+    )
+    for code, pat in checks:
+        if re.search(pat, lower):
+            langs.append(code)
     if not langs and lower:
         langs.append("en")
     return langs
 
 
+_COUNTRY_MARKERS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    (
+        "DE",
+        (
+            "germany",
+            "deutschland",
+            "berlin",
+            "munich",
+            "münchen",
+            "hamburg",
+            "frankfurt",
+            "cologne",
+            "köln",
+            "stuttgart",
+            "düsseldorf",
+            "leipzig",
+            "nuremberg",
+            "nürnberg",
+        ),
+    ),
+    ("AT", ("austria", "österreich", "vienna", "wien", "graz", "salzburg")),
+    ("CH", ("switzerland", "schweiz", "zurich", "zürich", "geneva", "basel", "bern")),
+    ("NL", ("netherlands", "nederland", "amsterdam", "rotterdam", "utrecht", "eindhoven")),
+    ("BE", ("belgium", "belgique", "brussels", "bruxelles", "antwerp", "ghent")),
+    ("FR", ("france", "paris", "lyon", "marseille", "toulouse", "bordeaux", "nantes")),
+    ("IE", ("ireland", "dublin", "cork", "galway")),
+    ("UK", ("united kingdom", "london", "manchester", "edinburgh", "bristol", "cambridge")),
+    ("SE", ("sweden", "stockholm", "gothenburg", "malmö")),
+    ("NO", ("norway", "oslo", "bergen")),
+    ("DK", ("denmark", "copenhagen", "aarhus")),
+    ("FI", ("finland", "helsinki", "tampere")),
+    ("ES", ("spain", "españa", "madrid", "barcelona", "valencia", "malaga")),
+    ("PT", ("portugal", "lisbon", "lisboa", "porto")),
+    ("IT", ("italy", "italia", "milan", "milano", "rome", "roma", "turin")),
+    ("PL", ("poland", "polska", "warsaw", "krakow", "kraków", "wroclaw", "gdansk")),
+    ("CZ", ("czech", "czechia", "prague", "praha", "brno")),
+    ("HU", ("hungary", "budapest")),
+    ("RO", ("romania", "bucharest", "cluj")),
+    ("CA", ("canada", "toronto", "vancouver", "montreal", "ottawa")),
+    ("AU", ("australia", "sydney", "melbourne", "brisbane")),
+    ("NZ", ("new zealand", "auckland", "wellington")),
+    ("US", ("united states", "usa", "san francisco", "new york", "seattle", "austin", "boston")),
+)
+
+
 def _infer_country(location: str) -> str:
     lower = location.lower()
-    de_cities = (
-        "germany",
-        "deutschland",
-        "berlin",
-        "munich",
-        "münchen",
-        "hamburg",
-        "frankfurt",
-        "cologne",
-        "köln",
-        "stuttgart",
-    )
-    if any(tok in lower for tok in de_cities):
-        return "DE"
-    if any(tok in lower for tok in ("austria", "österreich", "vienna", "wien")):
-        return "AT"
-    if any(tok in lower for tok in ("switzerland", "schweiz", "zurich", "zürich", "geneva")):
-        return "CH"
-    nl_places = ("netherlands", "nederland", "amsterdam", "rotterdam", "utrecht")
-    if any(tok in lower for tok in nl_places):
-        return "NL"
-    if any(tok in lower for tok in ("france", "paris", "lyon", "marseille", "toulouse")):
-        return "FR"
+    for code, tokens in _COUNTRY_MARKERS:
+        if any(tok in lower for tok in tokens):
+            return code
+    if re.search(r"\buk\b", lower):
+        return "UK"
     if "worldwide" in lower or "anywhere" in lower or "global" in lower:
         return "GLOBAL"
-    if "europe" in lower or "eu" == lower.strip():
+    if "europe" in lower or "eu" == lower.strip() or "emea" in lower:
         return "EU"
-    if "united states" in lower or "usa" in lower:
-        return "US"
-    if "united kingdom" in lower or "uk" in lower or "london" in lower:
-        return "UK"
     return ""
 
 
@@ -343,15 +372,7 @@ async def fetch_with_retry(
     limiter: DomainRateLimiter | None = None,
     sleep: Callable[[float], Awaitable[Any]] | None = None,
 ) -> httpx.Response:
-    """GET an authorized public endpoint politely.
-
-    - per-domain spacing (real network only, unless a limiter is passed explicitly)
-    - conditional requests via ``conditional`` = {"etag": ..., "last_modified": ...}; a
-      304 response is returned as-is for the caller to interpret
-    - HTTP 429 honours Retry-After (capped by ``max_backoff``) and then raises
-      RateLimitedError rather than retrying forever; 403 and other 4xx are never retried
-    - transient 5xx / network errors back off briefly
-    """
+    """GET an authorized public endpoint politely."""
     host = urlparse(url).netloc.lower()
     if host in BLOCKED_DOMAINS:
         raise BlockedSourceError(f"Blocked source domain: {host}")
@@ -661,12 +682,7 @@ async def fetch_source_jobs(
     limiter: DomainRateLimiter | None = None,
     sleep: Callable[[float], Awaitable[Any]] | None = None,
 ) -> list[NormalizedJob]:
-    """Fetch and normalize jobs for an authorized adapter type.
-
-    ``conditional`` is an optional mutable dict carrying HTTP validators: pass the stored
-    {"etag", "last_modified"} in; on return it holds the fresh validators and
-    ``not_modified`` (True when the server answered 304 and nothing was parsed).
-    """
+    """Fetch and normalize jobs for an authorized adapter type."""
     if adapter_type not in ALLOWED_ADAPTER_TYPES:
         raise BlockedSourceError(f"Unsupported or unauthorized adapter: {adapter_type}")
     if adapter_type == "manual":

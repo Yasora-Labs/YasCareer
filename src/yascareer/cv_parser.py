@@ -6,7 +6,7 @@ import io
 import re
 import xml.etree.ElementTree as ET
 import zipfile
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from pypdf import PdfReader
@@ -14,29 +14,98 @@ from pypdf.errors import PdfReadError
 
 # Curated technical and domain vocabulary matched strictly against CV text.
 KNOWN_SKILLS: tuple[str, ...] = (
+    # Java / JVM ecosystem
+    "java",
+    "spring",
+    "spring boot",
+    "hibernate",
+    "jpa",
+    "maven",
+    "gradle",
+    "quarkus",
+    "micronaut",
+    "junit",
+    "mockito",
+    "jakarta ee",
+    "jvm",
+    "kotlin",
+    "scala",
+    "groovy",
+    "tomcat",
+    "netty",
+    # Python ecosystem
     "python",
     "fastapi",
     "django",
     "flask",
-    "sql",
-    "sqlite",
-    "postgresql",
-    "postgres",
-    "mysql",
-    "redis",
+    "pytest",
+    "sqlalchemy",
+    "pydantic",
+    "celery",
+    "pandas",
+    "numpy",
+    # JavaScript / TypeScript / Web
     "typescript",
     "javascript",
     "react",
     "next.js",
     "node.js",
+    "angular",
+    "vue",
+    "svelte",
+    "redux",
+    "express",
+    "nestjs",
+    "html",
+    "css",
+    "tailwind",
+    "webpack",
+    "vite",
+    "playwright",
+    "cypress",
+    "jest",
+    # Systems, .NET, Mobile, Other languages
     "go",
     "rust",
-    "java",
-    "kotlin",
+    "c++",
+    "c#",
+    ".net",
+    "asp.net",
     "swift",
+    "swiftui",
+    "android",
+    "ios",
+    "flutter",
+    "react native",
+    "jetpack compose",
+    "ruby",
+    "rails",
+    "php",
+    "laravel",
+    "elixir",
+    # Databases & Messaging
+    "sql",
+    "sqlite",
+    "postgresql",
+    "mysql",
+    "oracle",
+    "mssql",
+    "mongodb",
+    "redis",
+    "cassandra",
+    "dynamodb",
+    "elasticsearch",
+    "clickhouse",
+    "neo4j",
+    "kafka",
+    "rabbitmq",
+    "activemq",
+    # Cloud, DevOps & Observability
     "docker",
     "kubernetes",
+    "helm",
     "terraform",
+    "ansible",
     "aws",
     "gcp",
     "azure",
@@ -44,56 +113,303 @@ KNOWN_SKILLS: tuple[str, ...] = (
     "git",
     "ci/cd",
     "github actions",
-    "playwright",
-    "pytest",
-    "ollama",
+    "gitlab ci",
+    "jenkins",
+    "argo cd",
+    "prometheus",
+    "grafana",
+    "datadog",
+    "opentelemetry",
+    "nginx",
+    "istio",
+    "serverless",
+    # Data & ML / AI
     "machine learning",
+    "deep learning",
     "nlp",
+    "llm",
+    "rag",
+    "ollama",
+    "pytorch",
+    "tensorflow",
+    "scikit-learn",
     "data engineering",
+    "etl",
+    "spark",
+    "flink",
+    "airflow",
+    "dbt",
+    "snowflake",
+    "bigquery",
+    "databricks",
+    # Architecture, APIs, Security & Process
     "graphql",
     "rest api",
+    "grpc",
+    "protobuf",
+    "openapi",
     "microservices",
-    "html",
-    "css",
-    "tailwind",
+    "event-driven",
+    "ddd",
+    "cqrs",
+    "oauth2",
+    "oidc",
+    "jwt",
+    "security",
+    "tdd",
+    "agile",
+    "scrum",
+    "kanban",
+    "jira",
 )
+
+# Synonym / variant aliases mapped to canonical skill names in KNOWN_SKILLS.
+SKILL_ALIASES: dict[str, str] = {
+    "postgres": "postgresql",
+    "psql": "postgresql",
+    "springboot": "spring boot",
+    "spring-boot": "spring boot",
+    "spring framework": "spring",
+    "jee": "jakarta ee",
+    "java ee": "jakarta ee",
+    "k8s": "kubernetes",
+    "golang": "go",
+    "js": "javascript",
+    "ts": "typescript",
+    "nodejs": "node.js",
+    "node": "node.js",
+    "reactjs": "react",
+    "nextjs": "next.js",
+    "vuejs": "vue",
+    "vue.js": "vue",
+    "angularjs": "angular",
+    "tailwindcss": "tailwind",
+    "cicd": "ci/cd",
+    "ci-cd": "ci/cd",
+    "dotnet": ".net",
+    "csharp": "c#",
+    "cpp": "c++",
+    "restful": "rest api",
+    "rest apis": "rest api",
+    "restful api": "rest api",
+    "apache kafka": "kafka",
+    "apache spark": "spark",
+    "apache airflow": "airflow",
+    "argocd": "argo cd",
+    "elastic": "elasticsearch",
+    "mongo": "mongodb",
+    "ms sql": "mssql",
+    "sql server": "mssql",
+    "domain-driven design": "ddd",
+    "domain driven design": "ddd",
+    "test-driven development": "tdd",
+    "github-actions": "github actions",
+    "gitlab-ci": "gitlab ci",
+    "amazon web services": "aws",
+    "google cloud": "gcp",
+    "google cloud platform": "gcp",
+    "microsoft azure": "azure",
+    "sklearn": "scikit-learn",
+}
+
+
+def canonicalize_skill(skill: str) -> str:
+    """Normalize a skill string using curated aliases."""
+    norm = re.sub(r"\s+", " ", str(skill or "").strip().lower())
+    return SKILL_ALIASES.get(norm, norm)
+
+
+# Stack definitions: (stack_label, primary_search_term, anchor_skills)
+STACK_DEFINITIONS: tuple[tuple[str, str, frozenset[str]], ...] = (
+    (
+        "Java / JVM Backend",
+        "Java",
+        frozenset(
+            {
+                "java",
+                "spring",
+                "spring boot",
+                "hibernate",
+                "jpa",
+                "maven",
+                "gradle",
+                "quarkus",
+                "micronaut",
+                "jakarta ee",
+                "jvm",
+                "kotlin",
+                "scala",
+            }
+        ),
+    ),
+    (
+        "Python Backend",
+        "Python",
+        frozenset({"python", "fastapi", "django", "flask", "sqlalchemy", "pydantic", "celery"}),
+    ),
+    (
+        "TypeScript / Full-Stack",
+        "TypeScript",
+        frozenset({"typescript", "javascript", "react", "next.js", "node.js", "angular", "vue"}),
+    ),
+    (
+        "Cloud / DevOps / SRE",
+        "DevOps",
+        frozenset(
+            {
+                "kubernetes",
+                "terraform",
+                "ansible",
+                "helm",
+                "argo cd",
+                "prometheus",
+                "grafana",
+                "aws",
+                "gcp",
+                "azure",
+                "docker",
+            }
+        ),
+    ),
+    (
+        "Data / ML Engineering",
+        "Data Engineer",
+        frozenset(
+            {
+                "machine learning",
+                "deep learning",
+                "pytorch",
+                "tensorflow",
+                "spark",
+                "airflow",
+                "dbt",
+                "snowflake",
+                "databricks",
+                "data engineering",
+                "etl",
+                "llm",
+                "rag",
+            }
+        ),
+    ),
+    (
+        ".NET / C#",
+        "C#",
+        frozenset({"c#", ".net", "asp.net", "mssql"}),
+    ),
+    (
+        "Go / Systems",
+        "Golang",
+        frozenset({"go", "grpc", "protobuf"}),
+    ),
+    (
+        "Rust / Systems",
+        "Rust",
+        frozenset({"rust", "c++"}),
+    ),
+    (
+        "Mobile Engineering",
+        "Mobile",
+        frozenset({"android", "ios", "swift", "swiftui", "flutter", "react native"}),
+    ),
+)
+
+
+def detect_primary_stacks(skills: list[str], *, max_stacks: int = 3) -> list[dict[str, Any]]:
+    """Infer primary tech stacks strictly from verified candidate skills."""
+    canon = {canonicalize_skill(s) for s in skills if str(s).strip()}
+    if not canon:
+        return []
+    scored: list[tuple[int, str, str, list[str]]] = []
+    for label, search_term, anchors in STACK_DEFINITIONS:
+        hits = sorted(canon & anchors)
+        if not hits:
+            continue
+        # Require either the core language/anchor or 2+ ecosystem skills
+        if len(hits) >= 2 or hits[0] in ("java", "python", "typescript", "go", "rust", "c#"):
+            scored.append((len(hits), label, search_term, hits))
+    scored.sort(key=lambda item: (-item[0], item[1]))
+    return [
+        {"stack": label, "search_term": term, "matched_skills": hits, "strength": count}
+        for count, label, term, hits in scored[:max_stacks]
+    ]
+
 
 LANGUAGE_MARKERS: dict[str, tuple[str, ...]] = {
     "en": ("english", "englisch"),
     "de": ("german", "deutsch"),
-    "fr": ("french", "französisch"),
-    "es": ("spanish", "spanisch"),
+    "fr": ("french", "französisch", "français", "francais"),
+    "es": ("spanish", "spanisch", "español", "espanol"),
+    "nl": ("dutch", "niederländisch", "nederlands"),
+    "it": ("italian", "italienisch", "italiano"),
+    "pt": ("portuguese", "portugiesisch", "português"),
+    "pl": ("polish", "polnisch", "polski"),
+    "sv": ("swedish", "schwedisch", "svenska"),
+    "da": ("danish", "dänisch", "dansk"),
+    "no": ("norwegian", "norwegisch", "norsk"),
+    "tr": ("turkish", "türkisch", "türkçe"),
     "fa": ("persian", "farsi"),
     "ar": ("arabic", "arabisch"),
-    "nl": ("dutch", "niederländisch"),
+    "zh": ("chinese", "mandarin", "chinesisch"),
+    "ja": ("japanese", "japanisch"),
+    "ko": ("korean", "koreanisch"),
+    "uk": ("ukrainian", "ukrainisch"),
+    "ru": ("russian", "russisch"),
 }
 
 ROLE_PATTERNS: tuple[str, ...] = (
     "software engineer",
+    "software developer",
+    "softwareentwickler",
+    "softwarearchitekt",
+    "java developer",
+    "java engineer",
+    "java architect",
+    "spring boot developer",
     "backend engineer",
+    "backend developer",
+    "backend entwickler",
     "frontend engineer",
+    "frontend developer",
+    "frontend entwickler",
     "full stack engineer",
     "fullstack engineer",
+    "full stack developer",
+    "fullstack entwickler",
     "platform engineer",
     "devops engineer",
+    "cloud engineer",
+    "cloud architect",
     "site reliability engineer",
     "data engineer",
+    "data scientist",
     "machine learning engineer",
+    "mlops engineer",
+    "mobile engineer",
+    "android developer",
+    "ios developer",
+    "embedded engineer",
     "product manager",
+    "engineering manager",
+    "tech lead",
     "qa engineer",
     "security engineer",
     "solutions architect",
+    "enterprise architect",
+    "scrum master",
 )
 
 _SECTION_ALIASES: dict[str, tuple[str, ...]] = {
     "summary": (
         "summary",
         "professional summary",
+        "executive summary",
         "profile",
         "about",
         "about me",
         "profil",
         "kurzprofil",
+        "über mich",
         "objective",
     ),
     "experience": (
@@ -101,8 +417,10 @@ _SECTION_ALIASES: dict[str, tuple[str, ...]] = {
         "work experience",
         "professional experience",
         "employment",
+        "employment history",
         "career history",
         "berufserfahrung",
+        "praxiserfahrung",
         "work history",
     ),
     "education": (
@@ -111,6 +429,7 @@ _SECTION_ALIASES: dict[str, tuple[str, ...]] = {
         "ausbildung",
         "studium",
         "bildungsweg",
+        "hochschulbildung",
     ),
     "skills": (
         "skills",
@@ -119,16 +438,20 @@ _SECTION_ALIASES: dict[str, tuple[str, ...]] = {
         "technologies",
         "tech stack",
         "kenntnisse",
+        "fachkenntnisse",
+        "it-kenntnisse",
         "fähigkeiten",
     ),
-    "languages": ("languages", "sprachen"),
+    "languages": ("languages", "sprachen", "sprachkenntnisse"),
     "certifications": (
         "certifications",
         "certificates",
         "licenses",
+        "licenses and certifications",
         "zertifikate",
+        "weiterbildung",
     ),
-    "projects": ("projects", "selected projects", "projekte"),
+    "projects": ("projects", "selected projects", "key projects", "projekte"),
 }
 
 
@@ -140,6 +463,7 @@ class ParsedCV:
     target_roles: list[str]
     seniority: str
     headline: str
+    detected_stacks: list[str] = field(default_factory=list)
 
 
 class PdfLimitError(ValueError):
@@ -227,11 +551,7 @@ def extract_text_from_docx(
 
         xml_parts = ["word/document.xml"]
         xml_parts.extend(
-            sorted(
-                n
-                for n in names
-                if re.fullmatch(r"word/(header|footer)\d*\.xml", n)
-            )
+            sorted(n for n in names if re.fullmatch(r"word/(header|footer)\d*\.xml", n))
         )
 
         lines: list[str] = []
@@ -246,16 +566,12 @@ def extract_text_from_docx(
                     continue
                 total += len(line)
                 if total > max_chars:
-                    raise DocxLimitError(
-                        f"Extracted DOCX text exceeds {max_chars} characters"
-                    )
+                    raise DocxLimitError(f"Extracted DOCX text exceeds {max_chars} characters")
                 lines.append(line)
     return "\n".join(lines).strip()
 
 
-def inspect_docx_layout(
-    data: bytes, max_xml_bytes: int = MAX_DOCX_XML_BYTES
-) -> dict[str, Any]:
+def inspect_docx_layout(data: bytes, max_xml_bytes: int = MAX_DOCX_XML_BYTES) -> dict[str, Any]:
     """Inspect DOCX XML for ATS-relevant layout risks (tables, drawings, columns, text boxes)."""
     meta: dict[str, Any] = {
         "source_format": "docx",
@@ -292,8 +608,8 @@ def inspect_docx_layout(
 
 
 _ROLE_WORDS = re.compile(
-    r"\b(engineer|developer|manager|designer|analyst|architect|scientist|consultant|"
-    r"administrator|specialist|lead|director)\b",
+    r"\b(engineer|developer|entwickler|manager|designer|analyst|architect|architekt|"
+    r"scientist|consultant|berater|administrator|specialist|lead|director)\b",
     re.I,
 )
 
@@ -315,11 +631,11 @@ def _match_section_heading(line: str) -> tuple[str | None, str]:
         return None, ""
     if ":" in cleaned:
         left, right = cleaned.split(":", 1)
-        left_norm = re.sub(r"[^a-zäöüß\s]", "", left.lower()).strip()
+        left_norm = re.sub(r"[^a-zäöüß\-\s]", "", left.lower()).strip()
         for key, aliases in _SECTION_ALIASES.items():
             if left_norm in aliases:
                 return key, right.strip()
-    norm = re.sub(r"[^a-zäöüß\s]", "", cleaned.lower()).strip()
+    norm = re.sub(r"[^a-zäöüß\-\s]", "", cleaned.lower()).strip()
     for key, aliases in _SECTION_ALIASES.items():
         if norm in aliases:
             return key, ""
@@ -375,30 +691,41 @@ def parse_cv_sections(raw_text: str) -> dict[str, Any]:
 
 
 def parse_cv_text(raw_text: str) -> ParsedCV:
-    """Deterministically extract factual skills, languages, roles, and seniority from CV text."""
+    """Deterministically extract factual skills, languages, roles, stacks, and seniority."""
     cleaned = raw_text.strip()
     lower = cleaned.lower()
 
     skills: list[str] = []
+    seen_skills: set[str] = set()
     for skill in KNOWN_SKILLS:
         pattern = r"(?<![a-z0-9])" + re.escape(skill) + r"(?![a-z0-9])"
-        if re.search(pattern, lower):
+        if re.search(pattern, lower) and skill not in seen_skills:
+            seen_skills.add(skill)
             skills.append(skill)
+
+    for alias, canonical in SKILL_ALIASES.items():
+        if canonical in seen_skills:
+            continue
+        pattern = r"(?<![a-z0-9])" + re.escape(alias) + r"(?![a-z0-9])"
+        if re.search(pattern, lower):
+            seen_skills.add(canonical)
+            skills.append(canonical)
 
     languages: list[str] = []
     for code, markers in LANGUAGE_MARKERS.items():
         if any(re.search(rf"\b{re.escape(m)}\b", lower) for m in markers):
             languages.append(code)
-    # Explicit "Languages: en, de" lines may use ISO codes instead of names.
-    for line in re.findall(r"(?im)^\s*languages?\s*[:\-]\s*(.+)$", cleaned):
+    # Explicit "Languages: en, de" or "Sprachen: de, en" lines may use ISO codes.
+    for line in re.findall(r"(?im)^\s*(?:languages?|sprachen)\s*[:\-]\s*(.+)$", cleaned):
         for token in re.split(r"[,;/|]", line.lower()):
             code = token.strip().split(" ")[0]
             if code in LANGUAGE_MARKERS and code not in languages:
                 languages.append(code)
     if not languages and cleaned:
-        # Only infer English if the CV text itself contains common English prose words
         if re.search(r"\b(experience|skills|education|work|engineer)\b", lower):
             languages.append("en")
+        elif re.search(r"\b(berufserfahrung|kenntnisse|ausbildung|entwickler)\b", lower):
+            languages.append("de")
 
     target_roles: list[str] = []
     for role in ROLE_PATTERNS:
@@ -416,6 +743,8 @@ def parse_cv_text(raw_text: str) -> ParsedCV:
             headline = line
             break
 
+    stacks = [item["stack"] for item in detect_primary_stacks(skills)]
+
     return ParsedCV(
         raw_text=cleaned,
         skills=skills,
@@ -423,4 +752,5 @@ def parse_cv_text(raw_text: str) -> ParsedCV:
         target_roles=target_roles,
         seniority=seniority,
         headline=headline,
+        detected_stacks=stacks,
     )

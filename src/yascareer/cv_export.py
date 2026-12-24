@@ -1,24 +1,68 @@
-"""Strictly grounded role-tailored CV generator and single-column ATS-friendly DOCX exporter."""
+"""Strictly grounded role-tailored CV generator and single-column ATS DOCX/Markdown exporter."""
 
 from __future__ import annotations
 
 import io
-import re
 import zipfile
 from typing import Any
 from xml.sax.saxutils import escape as xml_escape
 
-from yascareer.ats_optimizer import audit_cv_for_job, extract_job_keywords
-from yascareer.cv_parser import parse_cv_sections
+from yascareer.ats_optimizer import (
+    _contains_canonical,
+    audit_cv_for_job,
+    extract_job_keywords,
+)
+from yascareer.cv_parser import canonicalize_skill, parse_cv_sections
 
 
 def _keyword_hits(text: str, keywords: list[str]) -> int:
     lower = text.lower()
     hits = 0
     for kw in keywords:
-        if re.search(r"(?<![a-z0-9])" + re.escape(kw) + r"(?![a-z0-9])", lower):
+        if _contains_canonical(lower, kw):
             hits += 1
     return hits
+
+
+def render_ats_markdown(sections: dict[str, Any], *, title: str = "Curriculum Vitae") -> str:
+    """Render clean, single-column ATS-friendly Markdown/plain-text from canonical sections."""
+    name = str(sections.get("display_name") or title or "Curriculum Vitae").strip()
+    headline = str(sections.get("headline") or "").strip()
+    contact = [
+        str(c).strip()
+        for c in (sections.get("contact") or [])
+        if str(c).strip() and str(c).strip() not in (name, headline)
+    ]
+
+    lines: list[str] = [f"# {name}"]
+    if headline:
+        lines.append(headline)
+    if contact:
+        lines.append(" | ".join(contact))
+
+    summary = str(sections.get("summary") or "").strip()
+    if summary:
+        lines.extend(["", "## Summary", summary])
+
+    skills = [str(s).strip() for s in (sections.get("skills") or []) if str(s).strip()]
+    if skills:
+        lines.extend(["", "## Skills", ", ".join(skills)])
+
+    for heading, key in (
+        ("Experience", "experience"),
+        ("Projects", "projects"),
+        ("Education", "education"),
+        ("Certifications", "certifications"),
+    ):
+        items = [str(x).strip() for x in (sections.get(key) or []) if str(x).strip()]
+        if items:
+            lines.extend(["", f"## {heading}", *[f"- {item}" for item in items]])
+
+    languages = [str(x).strip() for x in (sections.get("languages") or []) if str(x).strip()]
+    if languages:
+        lines.extend(["", "## Languages", ", ".join(languages)])
+
+    return "\n".join(lines).strip() + "\n"
 
 
 def build_tailored_cv(
@@ -44,14 +88,15 @@ def build_tailored_cv(
     seen_skills: set[str] = set()
     for sk in [*(profile.get("skills") or []), *(base_sections.get("skills") or [])]:
         clean = str(sk).strip()
-        if clean and clean.lower() not in seen_skills:
-            seen_skills.add(clean.lower())
+        canon = canonicalize_skill(clean)
+        if clean and canon not in seen_skills:
+            seen_skills.add(canon)
             verified_skills.append(clean)
 
     # Order verified skills so job-relevant ones appear first.
     kw_set = set(job_keywords)
-    matched_first = [s for s in verified_skills if s.lower() in kw_set]
-    other_skills = [s for s in verified_skills if s.lower() not in kw_set]
+    matched_first = [s for s in verified_skills if canonicalize_skill(s) in kw_set]
+    other_skills = [s for s in verified_skills if canonicalize_skill(s) not in kw_set]
     ordered_skills = matched_first + other_skills
 
     # Order experience and project bullets by keyword relevance (stable for ties).
