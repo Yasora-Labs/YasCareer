@@ -7,6 +7,13 @@ from typing import Any
 
 from yascareer.ats_optimizer import _contains_canonical, audit_cv_for_job
 from yascareer.cv_parser import canonicalize_skill
+from yascareer.precision import (
+    convert_salary,
+    detect_job_language,
+    extract_language_requirements,
+    extract_salary_from_text,
+    extract_years_experience,
+)
 
 DEFAULT_WEIGHTS: dict[str, float] = {
     "skills": 0.40,
@@ -38,8 +45,10 @@ def score_job(
     missing_data: list[str] = []
     reasons: list[str] = []
 
-    title_lower = str(job.get("title") or "").lower()
-    desc_lower = str(job.get("description") or "").lower()
+    title_raw = str(job.get("title") or "")
+    desc_raw = str(job.get("description") or "")
+    title_lower = title_raw.lower()
+    desc_lower = desc_raw.lower()
     combined_text = f"{title_lower} {desc_lower}"
     job_reqs = {canonicalize_skill(str(r)) for r in (job.get("requirements") or [])}
 
@@ -106,9 +115,10 @@ def score_job(
         work_status = "rejected"
         reasons.append("Job mentions travel, profile max_travel_percent is 0")
 
-    # 5. Language match
+    # 5. Language match + CEFR level extraction
     prof_langs = {str(x).lower() for x in (profile.get("languages") or [])}
     job_langs = {str(x).lower() for x in (job.get("languages") or [])}
+    cefr_requirements = extract_language_requirements(f"{title_raw}\n{desc_raw}")
     if not job_langs:
         lang_ratio = 0.5
         missing_data.append("job_languages")
@@ -135,23 +145,37 @@ def score_job(
         loc_ratio = 0.2
         reasons.append(f"Country {job_country} differs from {prof_country}")
 
-    # 7. Salary (missing data != rejection)
+    # 7. Salary (missing data != rejection; currency-normalized)
     prof_salary = profile.get("salary_min")
+    prof_currency = str(profile.get("salary_currency") or "EUR").upper()
     job_salary_max = job.get("salary_max") or job.get("salary_min")
-    salary_status = "unknown"
+    job_currency = job.get("salary_currency")
     if job_salary_max is None:
+        parsed_min, parsed_max, parsed_cur = extract_salary_from_text(desc_raw)
+        if parsed_max is not None:
+            job_salary_max = parsed_max
+            job_currency = parsed_cur
+    normalized_salary = (
+        convert_salary(job_salary_max, job_currency or prof_currency, prof_currency)
+        if job_salary_max is not None
+        else None
+    )
+    salary_status = "unknown"
+    if normalized_salary is None:
         salary_ratio = 0.5
         missing_data.append("job_salary")
     elif prof_salary is None:
         salary_ratio = 1.0
         salary_status = "disclosed"
-    elif int(job_salary_max) >= int(prof_salary):
+    elif int(normalized_salary) >= int(prof_salary):
         salary_ratio = 1.0
         salary_status = "meets_minimum"
     else:
         salary_ratio = 0.0
         salary_status = "below_minimum"
-        reasons.append(f"Disclosed salary {job_salary_max} below minimum {prof_salary}")
+        reasons.append(
+            f"Disclosed salary ~{normalized_salary} {prof_currency} below minimum {prof_salary}"
+        )
 
     raw_score = (
         w["skills"] * skill_ratio
@@ -206,6 +230,11 @@ def score_job(
         "ats_match_percent": ats["keyword_match_percent"],
         "ats_score": ats["ats_score"],
         "cv_evidence": ats["screening_evidence"],
+        "cefr_requirements": cefr_requirements,
+        "years_experience": extract_years_experience(desc_raw),
+        "job_language": detect_job_language(job),
+        "normalized_salary": normalized_salary,
+        "normalized_currency": prof_currency if normalized_salary is not None else None,
         "missing_data": missing_data,
         "salary_status": salary_status,
         "work_status": work_status,

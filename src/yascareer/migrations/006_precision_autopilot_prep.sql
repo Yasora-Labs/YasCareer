@@ -1,4 +1,4 @@
--- 006_precision_autopilot_prep.sql: Dismiss/blocklist, Autopilot runs, bilingual packs, interview prep
+-- 006_precision_autopilot_prep.sql: Dismiss/blocklist, Autopilot, interview prep, notifications
 
 CREATE TABLE IF NOT EXISTS dismissed_jobs (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -40,3 +40,16 @@ CREATE TABLE IF NOT EXISTS interview_preps (
 );
 
 CREATE INDEX IF NOT EXISTS idx_interview_preps_job ON interview_preps(job_id, id DESC);
+
+CREATE TABLE IF NOT EXISTS notifications (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    kind TEXT NOT NULL DEFAULT 'info',
+    title TEXT NOT NULL,
+    body TEXT NOT NULL DEFAULT '',
+    entity_type TEXT,
+    entity_id INTEGER,
+    is_read INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_notifications_unread ON notifications(is_read, id DESC);

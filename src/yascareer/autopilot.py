@@ -15,6 +15,7 @@ import httpx
 from yascareer.auto_apply import run_auto_apply
 from yascareer.db import utc_now
 from yascareer.job_alerts import parse_job_alert
+from yascareer.notifications import create_notification
 from yascareer.repository import get_or_create_alert_source, record_event, upsert_jobs
 from yascareer.source_sync import mark_source_failure, sync_source
 
@@ -186,14 +187,17 @@ async def run_autopilot_cycle(
 
     jobs_scored = int(worker._score_all_active())
     auto_apply_run_id: int | None = None
+    prepared_apps = 0
     if cfg.get("run_auto_apply"):
         aa_run = run_auto_apply(conn)
         auto_apply_run_id = int(aa_run["id"])
+        prepared_apps = int(aa_run.get("prepared_count") or 0)
 
     now = utc_now()
     summary = (
         f"Synced {sources_synced}/{len(sources)} sources (+{jobs_inserted} new), "
-        f"scored {jobs_scored}, .eml imported {eml_stats['jobs_imported']}"
+        f"scored {jobs_scored}, .eml imported {eml_stats['jobs_imported']}, "
+        f"prepared {prepared_apps} application(s)"
     )
     with conn:
         cur = conn.execute(
@@ -227,6 +231,29 @@ async def run_autopilot_cycle(
             (AUTOPILOT_SETTINGS_KEY, json.dumps(cfg), now),
         )
         record_event(conn, "autopilot", run_id, "autopilot_completed", summary)
+
+    total_new = jobs_inserted + eml_stats["jobs_imported"]
+    if total_new > 0:
+        create_notification(
+            conn,
+            kind="new_jobs",
+            title=f"{total_new} new job(s) discovered",
+            body=summary,
+            entity_type="autopilot",
+            entity_id=run_id,
+        )
+    if prepared_apps > 0 and auto_apply_run_id is not None:
+        create_notification(
+            conn,
+            kind="auto_apply_ready",
+            title=f"{prepared_apps} tailored application(s) ready for your review",
+            body=(
+                f"Auto-Apply Run #{auto_apply_run_id} adjusted CVs and cover letters. "
+                "Review and type CONFIRM SEND when ready."
+            ),
+            entity_type="auto_apply",
+            entity_id=auto_apply_run_id,
+        )
     return get_autopilot_run(conn, run_id)
 
 
