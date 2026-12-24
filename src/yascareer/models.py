@@ -53,6 +53,8 @@ class CVSectionsUpdate(BaseModel):
 class CVDesignUpdate(BaseModel):
     layout: str | None = None
     accent_theme: str | None = None
+    font_family: str | None = None
+    density: str | None = None
     language: str | None = None
     show_photo: bool | None = None
     photo_shape: str | None = None

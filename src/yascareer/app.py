@@ -90,6 +90,7 @@ from yascareer.cv_studio import (
     delete_cv_photo,
     get_cv_design,
     get_cv_studio_metadata,
+    render_visual_cover_letter_html,
     render_visual_cv_html,
     save_cv_photo_bytes,
     update_cv_design,
@@ -1541,6 +1542,29 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             sections,
             design,
             title=f"{app_obj['job_title']} - {app_obj['job_company']}",
+        )
+        return HTMLResponse(content=doc)
+
+    @app.get("/api/applications/{app_id}/cover-letter.visual.html", response_class=HTMLResponse)
+    def api_export_application_cover_letter_visual_html(app_id: int) -> HTMLResponse:
+        try:
+            app_obj = get_application(app.state.db, app_id)
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        rev_id = app_obj.get("cv_revision_id")
+        if rev_id is not None:
+            rev = get_cv_revision(app.state.db, int(rev_id))
+            sections = rev["sections"]
+        else:
+            sections = _profile_export_sections()
+        design = get_cv_design(app.state.db)
+        doc = render_visual_cover_letter_html(
+            sections,
+            design,
+            cover_letter_text=str(app_obj.get("cover_letter_draft") or ""),
+            company=str(app_obj.get("job_company") or ""),
+            role_title=str(app_obj.get("job_title") or ""),
+            language=str(sections.get("document_language") or "") or None,
         )
         return HTMLResponse(content=doc)
 
