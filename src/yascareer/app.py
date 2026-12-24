@@ -758,7 +758,9 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         return run_auto_apply(app.state.db, config_override=override)
 
     @app.get("/api/auto-apply/runs")
-    def api_list_auto_apply_runs(limit: int = Query(default=25, ge=1, le=100)) -> list[dict[str, Any]]:
+    def api_list_auto_apply_runs(
+        limit: int = Query(default=25, ge=1, le=100),
+    ) -> list[dict[str, Any]]:
         return list_auto_apply_runs(app.state.db, limit=limit)
 
     @app.get("/api/auto-apply/runs/{run_id}")

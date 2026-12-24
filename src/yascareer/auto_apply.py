@@ -166,7 +166,11 @@ def _merge_config(conn: sqlite3.Connection, override: dict[str, Any] | None) -> 
     cfg = get_auto_apply_config(conn)
     if override:
         for k, v in override.items():
-            if k in DEFAULT_AUTO_APPLY_CONFIG and v is not None and k != "require_final_confirmation":
+            if (
+                k in DEFAULT_AUTO_APPLY_CONFIG
+                and v is not None
+                and k != "require_final_confirmation"
+            ):
                 cfg[k] = v
     cfg["require_final_confirmation"] = True
     return cfg

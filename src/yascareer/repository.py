@@ -533,9 +533,15 @@ def search_jobs(
 
     where = ("WHERE " + " AND ".join(clauses)) if clauses else ""
     if sort == "opened_at":
-        order_by = "COALESCE(j.posted_at, j.discovered_at) DESC, COALESCE(j.score, -1) DESC, j.id DESC"
+        order_by = (
+            "COALESCE(j.posted_at, j.discovered_at) DESC, "
+            "COALESCE(j.score, -1) DESC, j.id DESC"
+        )
     else:
-        order_by = "COALESCE(j.score, -1) DESC, COALESCE(j.posted_at, j.discovered_at) DESC, j.id DESC"
+        order_by = (
+            "COALESCE(j.score, -1) DESC, "
+            "COALESCE(j.posted_at, j.discovered_at) DESC, j.id DESC"
+        )
 
     sql = f"""
         SELECT j.*, s.name AS source_name
