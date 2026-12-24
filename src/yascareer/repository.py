@@ -8,6 +8,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from yascareer.adapters import NormalizedJob, adapter_priority
+from yascareer.cv_parser import detect_primary_stacks
 from yascareer.db import redact_sensitive, utc_now
 
 
@@ -49,12 +50,14 @@ def get_profile(conn: sqlite3.Connection) -> dict[str, Any]:
     if row is None:
         raise RuntimeError("Default profile missing")
     keys = row.keys()
+    skills = _loads(row["skills_json"], [])
     return {
         "id": row["id"],
         "display_name": row["display_name"],
         "headline": row["headline"],
         "summary": row["summary"],
-        "skills": _loads(row["skills_json"], []),
+        "skills": skills,
+        "detected_stacks": detect_primary_stacks(skills),
         "languages": _loads(row["languages_json"], []),
         "target_roles": _loads(row["target_roles_json"], []),
         "seniority": row["seniority"],
@@ -184,6 +187,46 @@ def get_cv_revision(conn: sqlite3.Connection, revision_id: int) -> dict[str, Any
     return _row_to_cv_revision(row)
 
 
+def update_cv_revision(
+    conn: sqlite3.Connection,
+    revision_id: int,
+    *,
+    title: str | None = None,
+    tailored_text: str | None = None,
+    sections: dict[str, Any] | None = None,
+    ats_audit: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    get_cv_revision(conn, revision_id)
+    mapping: dict[str, Any] = {}
+    if title is not None:
+        mapping["title"] = title.strip()[:160]
+    if tailored_text is not None:
+        mapping["tailored_text"] = tailored_text
+    if sections is not None:
+        mapping["sections_json"] = json.dumps(sections)
+    if ats_audit is not None:
+        mapping["ats_audit_json"] = json.dumps(ats_audit)
+    if mapping:
+        mapping["updated_at"] = utc_now()
+        set_clause = ", ".join(f"{col} = ?" for col in mapping)
+        with conn:
+            conn.execute(
+                f"UPDATE cv_revisions SET {set_clause} WHERE id = ?",
+                list(mapping.values()) + [revision_id],
+            )
+            record_event(
+                conn, "cv_revision", revision_id, "cv_revision_updated", "Updated CV revision"
+            )
+    return get_cv_revision(conn, revision_id)
+
+
+def delete_cv_revision(conn: sqlite3.Connection, revision_id: int) -> None:
+    with conn:
+        cur = conn.execute("DELETE FROM cv_revisions WHERE id = ?", (revision_id,))
+    if cur.rowcount == 0:
+        raise KeyError(f"CV revision {revision_id} not found")
+
+
 def list_cv_revisions(
     conn: sqlite3.Connection, *, job_id: int | None = None, limit: int = 50
 ) -> list[dict[str, Any]]:
@@ -298,8 +341,6 @@ def upsert_jobs(
                 "WHERE dedupe_key = ? AND duplicate_of_id IS NULL ORDER BY id ASC LIMIT 1",
                 (job.dedupe_key,),
             ).fetchone()
-            # A direct company-ATS record (or any live record replacing a stale one)
-            # becomes the canonical copy; otherwise the first-seen record stays canonical.
             replaces_existing = existing is not None and (
                 priority > existing["source_priority"] or existing["posting_status"] != "active"
             )
@@ -345,7 +386,6 @@ def upsert_jobs(
             )
             if replaces_existing:
                 new_id = cur.lastrowid
-                # keep the user's saved/shortlisted marks on the new canonical record
                 flags = conn.execute(
                     "SELECT MAX(saved), MAX(shortlisted) FROM jobs WHERE dedupe_key = ?",
                     (job.dedupe_key,),

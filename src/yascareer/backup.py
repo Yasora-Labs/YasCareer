@@ -113,6 +113,7 @@ def export_backup_json(conn: sqlite3.Connection) -> dict[str, Any]:
         "jobs",
         "applications",
         "interviews",
+        "cv_revisions",
         "app_settings",
         "events",
     )
@@ -159,9 +160,9 @@ def restore_backup_json(conn: sqlite3.Connection, payload: dict[str, Any]) -> di
     delete_order = (
         "events",
         "interviews",
+        "cv_revisions",
         "applications",
         "queue_jobs",
-        "cv_revisions",
         "jobs",
         "search_profiles",
         "sources",
@@ -174,6 +175,7 @@ def restore_backup_json(conn: sqlite3.Connection, payload: dict[str, Any]) -> di
         "sources",
         "jobs",
         "applications",
+        "cv_revisions",
         "interviews",
         "app_settings",
         "events",

@@ -55,6 +55,12 @@ class CVTailorRequest(BaseModel):
     title: str | None = None
 
 
+class CVRevisionUpdate(BaseModel):
+    title: str | None = None
+    tailored_text: str | None = None
+    sections: dict[str, Any] | None = None
+
+
 class SearchProfileCreate(BaseModel):
     name: str
     preset_key: str | None = None
@@ -90,6 +96,7 @@ class PresetToggle(BaseModel):
 class CountryPackApply(BaseModel):
     country: str = Field(min_length=2, max_length=10)
     include_global: bool = True
+    auto_stack: bool = False
 
 
 class JobAlertImportRequest(BaseModel):
