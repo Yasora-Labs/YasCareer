@@ -1,7 +1,7 @@
-"""Regional, company-ATS, and optional API-key job adapters.
+"""Regional, company-ATS, public-API, and optional API-key job adapters.
 
 Supports: Bundesagentur, RSS/Atom feeds, Personio, Lever, JSON-LD, Ashby, SmartRecruiters,
-Workable, and optional API-key adapters (Adzuna, Jooble).
+Workable, Jobicy, Himalayas, RemoteOK, The Muse, and optional API-key adapters (Adzuna, Jooble).
 
 All adapters read public, documented endpoints or pages that robots.txt allows. Parsers are
 pure functions over already-fetched payloads so they are testable with offline fixtures.
@@ -38,6 +38,7 @@ from yascareer.adapters import (
     _strip_html,
     canonicalize_url,
     compute_dedupe_key,
+    normalize_posted_at,
 )
 from yascareer.db import utc_now
 from yascareer.netguard import check_url_literal, robots_allowed
@@ -122,7 +123,7 @@ def _build_job(
         salary_currency=salary[2],
         description=description[:8000],
         requirements=requirements or [],
-        posted_at=posted_at or utc_now(),
+        posted_at=normalize_posted_at(posted_at) or utc_now(),
     )
 
 
@@ -143,7 +144,7 @@ def _int_in(config: dict[str, Any], key: str, low: int, high: int) -> int | None
 
 
 def resolve_url(adapter_type: str, config: dict[str, Any], *, limit: int | None = None) -> str:
-    """Validated target URL for a regional/ATS/API-key adapter."""
+    """Validated target URL for a regional/ATS/API adapter."""
     if adapter_type == "bundesagentur":
         params: dict[str, Any] = {"angebotsart": 1, "page": 1}
         for key, param in (("was", "was"), ("wo", "wo")):
@@ -190,6 +191,29 @@ def resolve_url(adapter_type: str, config: dict[str, Any], *, limit: int | None 
     if adapter_type == "workable":
         slug = _slug(config, "company", "Workable")
         return f"https://apply.workable.com/api/v1/widget/accounts/{quote(slug)}"
+    if adapter_type == "jobicy":
+        count = max(1, min(int(limit or 50), 50))
+        params = {"count": count}
+        for key in ("geo", "industry", "tag"):
+            val = str(config.get(key) or "").strip()
+            if val:
+                params[key] = val[:60]
+        return f"https://jobicy.com/api/v2/remote-jobs?{urlencode(params)}"
+    if adapter_type == "himalayas":
+        size = max(1, min(int(limit or 50), 100))
+        params = {"limit": size}
+        return f"https://himalayas.app/jobs/api?{urlencode(params)}"
+    if adapter_type == "remoteok":
+        return "https://remoteok.com/api"
+    if adapter_type == "themuse":
+        params = {"page": 1}
+        loc = str(config.get("location") or "").strip()
+        cat = str(config.get("category") or "").strip()
+        if loc:
+            params["location"] = loc[:100]
+        if cat:
+            params["category"] = cat[:100]
+        return f"https://www.themuse.com/api/public/jobs?{urlencode(params)}"
     if adapter_type == "adzuna":
         country = str(config.get("country") or "de").strip().lower()
         if country == "uk":
@@ -257,7 +281,7 @@ def parse_bundesagentur_payload(
         description = f"{title}. {profession}".strip(" .") if profession != title else title
         work_model = _infer_work_model(None, location, title)
         if work_model == "unknown" and homeoffice:
-            work_model = "hybrid"  # the Homeoffice filter means "home office possible"
+            work_model = "hybrid"
         results.append(
             _build_job(
                 external_id=refnr,
@@ -467,6 +491,207 @@ def parse_workable_payload(
                 work_model=_infer_work_model(True if telecommuting else None, location, desc),
                 posted_at=str(item.get("published_on") or "") or None,
                 requirements=[dept.lower()] if dept else [],
+            )
+        )
+    return results
+
+
+# ----------------------------------------------------------------- Jobicy (public API)
+
+
+def parse_jobicy_payload(
+    payload: Any, config: dict[str, Any], limit: int = 50
+) -> list[NormalizedJob]:
+    """Normalize Jobicy v2 public remote jobs API (``jobs`` list)."""
+    if not isinstance(payload, dict) or not isinstance(payload.get("jobs"), list):
+        raise FeedFormatError("Jobicy response has an unexpected shape")
+    geo_hint = str(config.get("geo") or "").strip()
+    results: list[NormalizedJob] = []
+    for item in payload["jobs"][:limit]:
+        raw_url = str(item.get("url") or "").strip()
+        if not raw_url:
+            continue
+        title = unescape(str(item.get("jobTitle") or "Untitled")).strip()
+        company = unescape(str(item.get("companyName") or "Unknown")).strip()
+        location = str(item.get("jobGeo") or geo_hint or "Remote").strip()
+        raw_desc = str(item.get("jobDescription") or item.get("jobExcerpt") or "")
+        desc = _strip_html(unescape(raw_desc))
+        industries = item.get("jobIndustry") or []
+        reqs = [
+            unescape(str(x)).strip().lower()
+            for x in (industries if isinstance(industries, list) else [industries])
+            if str(x).strip()
+        ]
+        raw_min = item.get("annualSalaryMin")
+        raw_max = item.get("annualSalaryMax")
+        sal_min = int(raw_min) if isinstance(raw_min, (int, float)) and raw_min > 0 else None
+        sal_max = int(raw_max) if isinstance(raw_max, (int, float)) and raw_max > 0 else None
+        currency = str(item.get("salaryCurrency") or "").strip().upper() or None
+        results.append(
+            _build_job(
+                external_id=str(item.get("id") or raw_url),
+                url=raw_url,
+                title=title,
+                company=company,
+                location=location,
+                description=desc,
+                work_model="remote",
+                posted_at=str(item.get("pubDate") or "") or None,
+                country=_infer_country(location) or _infer_country(geo_hint) or "GLOBAL",
+                requirements=reqs,
+                salary=(sal_min, sal_max, currency if (sal_min or sal_max) else None),
+            )
+        )
+    return results
+
+
+# ----------------------------------------------------------------- Himalayas (public API)
+
+
+def parse_himalayas_payload(
+    payload: Any, config: dict[str, Any], limit: int = 50
+) -> list[NormalizedJob]:
+    """Normalize Himalayas public remote jobs JSON API (``jobs`` list)."""
+    if not isinstance(payload, dict) or not isinstance(payload.get("jobs"), list):
+        raise FeedFormatError("Himalayas response has an unexpected shape")
+    country_filter = str(config.get("country") or "").strip().upper()
+    results: list[NormalizedJob] = []
+    for item in payload["jobs"]:
+        if len(results) >= limit:
+            break
+        raw_url = str(item.get("applicationLink") or item.get("guid") or "").strip()
+        if not raw_url:
+            continue
+        title = unescape(str(item.get("title") or "Untitled")).strip()
+        company = unescape(str(item.get("companyName") or "Unknown")).strip()
+        loc_list = item.get("locationRestrictions") or []
+        location = (
+            ", ".join(str(x).strip() for x in loc_list if str(x).strip())
+            if isinstance(loc_list, list) and loc_list
+            else "Worldwide"
+        )
+        inferred = _infer_country(location) or "GLOBAL"
+        if country_filter and inferred not in (country_filter, "GLOBAL", "EU"):
+            continue
+        desc = _strip_html(unescape(str(item.get("description") or item.get("excerpt") or "")))
+        cats = [
+            str(c).strip().lower()
+            for c in (item.get("categories") or [])
+            if str(c).strip()
+        ]
+        raw_min = item.get("minSalary")
+        raw_max = item.get("maxSalary")
+        sal_min = int(raw_min) if isinstance(raw_min, (int, float)) and raw_min > 0 else None
+        sal_max = int(raw_max) if isinstance(raw_max, (int, float)) and raw_max > 0 else None
+        currency = str(item.get("currency") or "").strip().upper() or None
+        results.append(
+            _build_job(
+                external_id=str(item.get("guid") or raw_url),
+                url=raw_url,
+                title=title,
+                company=company,
+                location=location,
+                description=desc,
+                work_model="remote",
+                posted_at=item.get("pubDate"),
+                country=inferred,
+                requirements=cats,
+                salary=(sal_min, sal_max, currency if (sal_min or sal_max) else None),
+            )
+        )
+    return results
+
+
+# ----------------------------------------------------------------- RemoteOK (public API)
+
+
+def parse_remoteok_payload(
+    payload: Any, config: dict[str, Any], limit: int = 50
+) -> list[NormalizedJob]:
+    """Normalize RemoteOK public JSON API (list whose first element is legal metadata)."""
+    if not isinstance(payload, list):
+        raise FeedFormatError("RemoteOK response has an unexpected shape")
+    results: list[NormalizedJob] = []
+    for item in payload:
+        if len(results) >= limit:
+            break
+        if not isinstance(item, dict) or not item.get("position"):
+            continue
+        raw_url = str(item.get("url") or item.get("apply_url") or "").strip()
+        if not raw_url:
+            continue
+        title = unescape(str(item.get("position") or "Untitled")).strip()
+        company = unescape(str(item.get("company") or "Unknown")).strip()
+        location = str(item.get("location") or "Worldwide").strip() or "Worldwide"
+        desc = _strip_html(unescape(str(item.get("description") or "")))
+        tags = [str(t).strip().lower() for t in (item.get("tags") or []) if str(t).strip()]
+        raw_min = item.get("salary_min")
+        raw_max = item.get("salary_max")
+        sal_min = int(raw_min) if isinstance(raw_min, (int, float)) and raw_min > 0 else None
+        sal_max = int(raw_max) if isinstance(raw_max, (int, float)) and raw_max > 0 else None
+        results.append(
+            _build_job(
+                external_id=str(item.get("id") or item.get("slug") or raw_url),
+                url=raw_url,
+                title=title,
+                company=company,
+                location=location,
+                description=desc,
+                work_model="remote",
+                posted_at=item.get("date") or item.get("epoch"),
+                country=_infer_country(location) or "GLOBAL",
+                requirements=tags,
+                salary=(sal_min, sal_max, "USD" if (sal_min or sal_max) else None),
+            )
+        )
+    return results
+
+
+# ----------------------------------------------------------------- The Muse (public API)
+
+
+def parse_themuse_payload(
+    payload: Any, config: dict[str, Any], limit: int = 50
+) -> list[NormalizedJob]:
+    """Normalize The Muse public jobs API (``results`` list)."""
+    if not isinstance(payload, dict) or not isinstance(payload.get("results"), list):
+        raise FeedFormatError("The Muse response has an unexpected shape")
+    loc_hint = str(config.get("location") or "").strip()
+    results: list[NormalizedJob] = []
+    for item in payload["results"][:limit]:
+        refs = item.get("refs") or {}
+        raw_url = str(refs.get("landing_page") or "").strip() if isinstance(refs, dict) else ""
+        if not raw_url:
+            continue
+        title = unescape(str(item.get("name") or "Untitled")).strip()
+        comp_obj = item.get("company") or {}
+        company = (
+            unescape(str(comp_obj.get("name") or "")).strip() if isinstance(comp_obj, dict) else ""
+        ) or "Unknown"
+        locs = [
+            str(loc.get("name") or "").strip()
+            for loc in (item.get("locations") or [])
+            if isinstance(loc, dict) and str(loc.get("name") or "").strip()
+        ]
+        location = ", ".join(locs[:3]) or loc_hint
+        desc = _strip_html(unescape(str(item.get("contents") or "")))
+        cats = [
+            str(c.get("name") or "").strip().lower()
+            for c in (item.get("categories") or [])
+            if isinstance(c, dict) and str(c.get("name") or "").strip()
+        ]
+        results.append(
+            _build_job(
+                external_id=str(item.get("id") or raw_url),
+                url=raw_url,
+                title=title,
+                company=company,
+                location=location,
+                description=desc,
+                work_model=_infer_work_model(None, location, f"{title} {desc}"),
+                posted_at=str(item.get("publication_date") or "") or None,
+                country=_infer_country(location) or _infer_country(loc_hint) or "",
+                requirements=cats,
             )
         )
     return results
@@ -704,12 +929,7 @@ def _atom_link(entry: ET.Element) -> str:
 def parse_feed(
     content: bytes | str, config: dict[str, Any], *, feed_url: str, limit: int = 50
 ) -> list[NormalizedJob]:
-    """Normalize a generic RSS 2.0 or Atom job feed.
-
-    Understands the We Work Remotely convention ("Company: Job title" titles and a <region>
-    element). ``config`` may set ``company_name`` (single-employer feeds), ``remote_only``
-    and ``title_format: "company_colon_title"``.
-    """
+    """Normalize a generic RSS 2.0 or Atom job feed."""
     root = _safe_xml_root(content)
     kind = _local(root.tag)
     if kind == "rss":
@@ -725,6 +945,7 @@ def parse_feed(
     )
     remote_only = bool(config.get("remote_only"))
     fixed_company = str(config.get("company_name") or "").strip()
+    default_country = str(config.get("country") or "").strip().upper()
     results: list[NormalizedJob] = []
     for entry in entries:
         if len(results) >= limit:
@@ -763,7 +984,9 @@ def parse_feed(
                 posted_at=_iso_from_http_date(
                     _child_text(entry, "pubdate", "published", "updated")
                 ),
-                country=_infer_country(location) or ("GLOBAL" if remote_only else ""),
+                country=_infer_country(location)
+                or default_country
+                or ("GLOBAL" if remote_only else ""),
                 requirements=tags,
             )
         )

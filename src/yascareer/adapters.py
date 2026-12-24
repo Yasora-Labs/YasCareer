@@ -9,6 +9,7 @@ import time
 import unicodedata
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 from html import unescape
 from typing import Any
@@ -35,6 +36,10 @@ ALLOWED_ADAPTER_TYPES = frozenset(
         "workable",
         "adzuna",
         "jooble",
+        "jobicy",
+        "himalayas",
+        "remoteok",
+        "themuse",
     }
 )
 # Company-owned ATS feeds: the canonical copy of a job when an aggregator lists it too.
@@ -86,6 +91,44 @@ class NormalizedJob:
     description: str
     requirements: list[str]
     posted_at: str | None
+
+
+def normalize_posted_at(value: Any) -> str | None:
+    """Normalize a job opening timestamp (epoch s/ms, RFC-2822, or ISO-8601) to ISO-8601 UTC."""
+    if value in (None, ""):
+        return None
+    if isinstance(value, (int, float)):
+        ts = float(value)
+        if ts > 1e12:
+            ts /= 1000.0
+        if ts <= 0:
+            return None
+        try:
+            return datetime.fromtimestamp(ts, tz=timezone.utc).replace(microsecond=0).isoformat()
+        except (OverflowError, OSError, ValueError):
+            return None
+    raw = str(value).strip()
+    if not raw:
+        return None
+    if re.fullmatch(r"\d{9,13}", raw):
+        return normalize_posted_at(int(raw))
+    # Date-only YYYY-MM-DD stays date-only so callers know no time-of-day was given
+    if re.fullmatch(r"\d{4}-\d{2}-\d{2}", raw):
+        return raw
+    try:
+        dt = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt.astimezone(timezone.utc).replace(microsecond=0).isoformat()
+    except ValueError:
+        pass
+    try:
+        dt = parsedate_to_datetime(raw)
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt.astimezone(timezone.utc).replace(microsecond=0).isoformat()
+    except (TypeError, ValueError):
+        return raw
 
 
 def canonicalize_url(raw_url: str) -> str:
@@ -160,11 +203,7 @@ def normalize_location(location: str) -> str:
 
 
 def compute_dedupe_key(company: str, title: str, location: str) -> str:
-    """Compute stable normalized hash of (company, title, location) for cross-source dedupe.
-
-    Legal suffixes (GmbH, Inc), gender markers ((m/w/d)), accents and country suffixes are
-    ignored so the same role listed by an aggregator and by the company ATS collides.
-    """
+    """Compute stable normalized hash of (company, title, location) for cross-source dedupe."""
     norm = "|".join(
         (normalize_company(company), normalize_title(title), normalize_location(location))
     )
@@ -247,7 +286,25 @@ _COUNTRY_MARKERS: tuple[tuple[str, tuple[str, ...]], ...] = (
         ),
     ),
     ("AT", ("austria", "österreich", "vienna", "wien", "graz", "salzburg")),
-    ("CH", ("switzerland", "schweiz", "zurich", "zürich", "geneva", "basel", "bern")),
+    (
+        "CH",
+        (
+            "switzerland",
+            "schweiz",
+            "suisse",
+            "zurich",
+            "zürich",
+            "geneva",
+            "genève",
+            "basel",
+            "bern",
+            "lausanne",
+            "zug",
+            "winterthur",
+            "lucerne",
+            "luzern",
+        ),
+    ),
     ("NL", ("netherlands", "nederland", "amsterdam", "rotterdam", "utrecht", "eindhoven")),
     ("BE", ("belgium", "belgique", "brussels", "bruxelles", "antwerp", "ghent")),
     ("FR", ("france", "paris", "lyon", "marseille", "toulouse", "bordeaux", "nantes")),
@@ -355,6 +412,10 @@ def request_headers(adapter_type: str) -> dict[str, str]:
         "workable",
         "adzuna",
         "jooble",
+        "jobicy",
+        "himalayas",
+        "remoteok",
+        "themuse",
     ):
         return {"Accept": "application/json"}
     return {}
@@ -467,8 +528,7 @@ def parse_arbeitnow_payload(payload: dict[str, Any], limit: int = 50) -> list[No
         tags = [str(t).strip().lower() for t in (item.get("tags") or []) if str(t).strip()]
         work_model = _infer_work_model(bool(item.get("remote")), location, desc)
         country = _infer_country(location) or "DE"
-        created_at = item.get("created_at")
-        posted_at = str(created_at) if created_at is not None else utc_now()
+        posted_at = normalize_posted_at(item.get("created_at")) or utc_now()
         results.append(
             NormalizedJob(
                 external_id=str(item.get("slug") or canonical),
@@ -507,6 +567,7 @@ def parse_remotive_payload(payload: dict[str, Any], limit: int = 50) -> list[Nor
         location = str(item.get("candidate_required_location") or "Remote").strip()
         desc = _strip_html(str(item.get("description") or ""))
         tags = [str(t).strip().lower() for t in (item.get("tags") or []) if str(t).strip()]
+        posted_at = normalize_posted_at(item.get("publication_date")) or utc_now()
         results.append(
             NormalizedJob(
                 external_id=str(item.get("id") or canonical),
@@ -525,7 +586,7 @@ def parse_remotive_payload(payload: dict[str, Any], limit: int = 50) -> list[Nor
                 salary_currency=None,
                 description=desc[:8000],
                 requirements=tags,
-                posted_at=str(item.get("publication_date") or utc_now()),
+                posted_at=posted_at,
             )
         )
     return results
@@ -762,4 +823,12 @@ async def fetch_source_jobs(
         return regional_adapters.parse_workable_payload(_json(), config, limit=limit)
     if adapter_type == "adzuna":
         return regional_adapters.parse_adzuna_payload(_json(), config, limit=limit)
+    if adapter_type == "jobicy":
+        return regional_adapters.parse_jobicy_payload(_json(), config, limit=limit)
+    if adapter_type == "himalayas":
+        return regional_adapters.parse_himalayas_payload(_json(), config, limit=limit)
+    if adapter_type == "remoteok":
+        return regional_adapters.parse_remoteok_payload(_json(), config, limit=limit)
+    if adapter_type == "themuse":
+        return regional_adapters.parse_themuse_payload(_json(), config, limit=limit)
     return []
