@@ -38,6 +38,23 @@ class ProfileUpdate(BaseModel):
     exclusions: list[str] | None = None
 
 
+class CVSectionsUpdate(BaseModel):
+    headline: str | None = None
+    summary: str | None = None
+    contact: list[str] | None = None
+    skills: list[str] | None = None
+    experience: list[str] | None = None
+    projects: list[str] | None = None
+    education: list[str] | None = None
+    certifications: list[str] | None = None
+    languages: list[str] | None = None
+
+
+class CVTailorRequest(BaseModel):
+    application_id: int | None = None
+    title: str | None = None
+
+
 class SearchProfileCreate(BaseModel):
     name: str
     preset_key: str | None = None
@@ -68,6 +85,18 @@ class PresetToggle(BaseModel):
     enabled: bool
     key: str | None = None
     pack: str | None = None
+
+
+class CountryPackApply(BaseModel):
+    country: str = Field(min_length=2, max_length=10)
+    include_global: bool = True
+
+
+class JobAlertImportRequest(BaseModel):
+    subject: str = ""
+    sender: str = ""
+    body: str = Field(min_length=1)
+    source_hint: str = ""
 
 
 class SourceUpdate(BaseModel):

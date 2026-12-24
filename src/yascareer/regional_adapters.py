@@ -1,4 +1,7 @@
-"""Regional and company-ATS adapters: Bundesagentur, RSS/Atom feeds, Personio, Lever, JSON-LD.
+"""Regional, company-ATS, and optional API-key job adapters.
+
+Supports: Bundesagentur, RSS/Atom feeds, Personio, Lever, JSON-LD, Ashby, SmartRecruiters,
+Workable, and optional API-key adapters (Adzuna, Jooble).
 
 All adapters read public, documented endpoints or pages that robots.txt allows. Parsers are
 pure functions over already-fetched payloads so they are testable with offline fixtures.
@@ -7,6 +10,7 @@ pure functions over already-fetched payloads so they are testable with offline f
 from __future__ import annotations
 
 import json
+import os
 import re
 import xml.etree.ElementTree as ET
 from collections.abc import Awaitable, Callable
@@ -25,6 +29,7 @@ from yascareer.adapters import (
     DomainRateLimiter,
     FeedFormatError,
     NormalizedJob,
+    RateLimitedError,
     _infer_country,
     _infer_languages,
     _infer_travel,
@@ -35,10 +40,11 @@ from yascareer.adapters import (
     compute_dedupe_key,
 )
 from yascareer.db import utc_now
-from yascareer.netguard import robots_allowed
+from yascareer.netguard import check_url_literal, robots_allowed
 
 _SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9_-]*$", re.IGNORECASE)
 _MAX_BA_PAGE_SIZE = 100
+_ADZUNA_COUNTRIES = frozenset({"de", "gb", "us", "nl", "fr", "at", "ch", "ca", "au"})
 
 
 # ----------------------------------------------------------------------------- helpers
@@ -137,7 +143,7 @@ def _int_in(config: dict[str, Any], key: str, low: int, high: int) -> int | None
 
 
 def resolve_url(adapter_type: str, config: dict[str, Any], *, limit: int | None = None) -> str:
-    """Validated target URL for a regional/ATS adapter."""
+    """Validated target URL for a regional/ATS/API-key adapter."""
     if adapter_type == "bundesagentur":
         params: dict[str, Any] = {"angebotsart": 1, "page": 1}
         for key, param in (("was", "was"), ("wo", "wo")):
@@ -167,8 +173,6 @@ def resolve_url(adapter_type: str, config: dict[str, Any], *, limit: int | None 
         domain = str(config.get("domain") or "de").lower()
         if domain not in ("de", "com"):
             raise ValueError("Personio domain must be 'de' or 'com'")
-        # No language parameter: the company's default language is kept; redirects between
-        # .de/.com are followed by the guarded fetcher.
         return f"https://{slug}.jobs.personio.{domain}/xml"
     if adapter_type == "lever":
         slug = _slug(config, "company", "Lever")
@@ -176,6 +180,50 @@ def resolve_url(adapter_type: str, config: dict[str, Any], *, limit: int | None 
             "api.eu.lever.co" if str(config.get("region") or "").lower() == "eu" else "api.lever.co"
         )
         return f"https://{host}/v0/postings/{quote(slug)}?mode=json"
+    if adapter_type == "ashby":
+        slug = _slug(config, "company", "Ashby")
+        return f"https://api.ashbyhq.com/posting-api/job-board/{quote(slug)}"
+    if adapter_type == "smartrecruiters":
+        slug = _slug(config, "company", "SmartRecruiters")
+        size = max(1, min(int(limit or 50), 100))
+        return f"https://api.smartrecruiters.com/v1/companies/{quote(slug)}/postings?limit={size}"
+    if adapter_type == "workable":
+        slug = _slug(config, "company", "Workable")
+        return f"https://apply.workable.com/api/v1/widget/accounts/{quote(slug)}"
+    if adapter_type == "adzuna":
+        country = str(config.get("country") or "de").strip().lower()
+        if country == "uk":
+            country = "gb"
+        if country not in _ADZUNA_COUNTRIES:
+            raise ValueError(f"Adzuna country must be one of {sorted(_ADZUNA_COUNTRIES)}")
+        app_id = str(config.get("app_id") or os.environ.get("ADZUNA_APP_ID") or "").strip()
+        app_key = str(config.get("app_key") or os.environ.get("ADZUNA_APP_KEY") or "").strip()
+        if not app_id or not app_key:
+            raise ValueError(
+                "Adzuna adapter requires app_id and app_key (in source config or "
+                "ADZUNA_APP_ID / ADZUNA_APP_KEY env vars)"
+            )
+        size = max(1, min(int(limit or 25), 50))
+        params = {
+            "app_id": app_id,
+            "app_key": app_key,
+            "results_per_page": size,
+            "content-type": "application/json",
+        }
+        what = str(config.get("what") or "").strip()
+        where = str(config.get("where") or "").strip()
+        if what:
+            params["what"] = what[:100]
+        if where:
+            params["where"] = where[:100]
+        return f"https://api.adzuna.com/v1/api/jobs/{country}/search/1?{urlencode(params)}"
+    if adapter_type == "jooble":
+        api_key = str(config.get("api_key") or os.environ.get("JOOBLE_API_KEY") or "").strip()
+        if not api_key or not re.match(r"^[a-zA-Z0-9_-]{4,128}$", api_key):
+            raise ValueError(
+                "Jooble adapter requires a valid api_key (in source config or JOOBLE_API_KEY)"
+            )
+        return f"https://jooble.org/api/{quote(api_key)}"
     if adapter_type == "jsonld":
         raw = str(config.get("url") or "").strip()
         if not raw:
@@ -285,6 +333,265 @@ def parse_lever_payload(
             )
         )
     return results
+
+
+# ----------------------------------------------------------------------------- Ashby
+
+
+def parse_ashby_payload(
+    payload: Any, config: dict[str, Any], limit: int = 50
+) -> list[NormalizedJob]:
+    """Normalize the public Ashby job board JSON API (``jobs`` list)."""
+    if not isinstance(payload, dict) or not isinstance(payload.get("jobs"), list):
+        raise FeedFormatError("Ashby response has an unexpected shape")
+    slug = str(config.get("company") or "").strip()
+    company = _config_company(config, company_from_slug(slug))
+    workplace_map = {"remote": "remote", "hybrid": "hybrid", "onsite": "onsite"}
+    results: list[NormalizedJob] = []
+    for item in payload["jobs"][:limit]:
+        raw_url = str(item.get("jobUrl") or item.get("applyUrl") or "").strip()
+        if not raw_url:
+            continue
+        title = str(item.get("title") or "Untitled").strip()
+        location = str(item.get("location") or "").strip()
+        desc = str(
+            item.get("descriptionPlain") or _strip_html(unescape(str(item.get("descriptionHtml") or "")))
+        ).strip()
+        is_remote = item.get("isRemote")
+        wt = str(item.get("workplaceType") or "").strip().lower()
+        work_model = workplace_map.get(
+            wt,
+            _infer_work_model(bool(is_remote) if is_remote is not None else None, location, desc),
+        )
+        dept = str(item.get("department") or "").strip().lower()
+        results.append(
+            _build_job(
+                external_id=str(item.get("id") or raw_url),
+                url=raw_url,
+                title=title,
+                company=company,
+                location=location,
+                description=desc,
+                work_model=work_model,
+                posted_at=str(item.get("publishedAt") or "") or None,
+                requirements=[dept] if dept else [],
+            )
+        )
+    return results
+
+
+# ----------------------------------------------------------------------------- SmartRecruiters
+
+
+def parse_smartrecruiters_payload(
+    payload: Any, config: dict[str, Any], limit: int = 50
+) -> list[NormalizedJob]:
+    """Normalize the public SmartRecruiters postings JSON API (``content`` list)."""
+    if not isinstance(payload, dict) or not isinstance(payload.get("content"), list):
+        raise FeedFormatError("SmartRecruiters response has an unexpected shape")
+    slug = str(config.get("company") or "").strip()
+    fallback_company = _config_company(config, company_from_slug(slug))
+    results: list[NormalizedJob] = []
+    for item in payload["content"][:limit]:
+        pid = str(item.get("id") or "").strip()
+        raw_url = str(item.get("ref") or "").strip()
+        if pid:
+            raw_url = f"https://jobs.smartrecruiters.com/{quote(slug)}/{quote(pid)}"
+        if not raw_url:
+            continue
+        title = str(item.get("name") or "Untitled").strip()
+        comp_obj = item.get("company") or {}
+        company = (
+            str(comp_obj.get("name") or "").strip() if isinstance(comp_obj, dict) else ""
+        ) or fallback_company
+        loc_obj = item.get("location") or {}
+        city = str(loc_obj.get("city") or "").strip() if isinstance(loc_obj, dict) else ""
+        country_code = (
+            str(loc_obj.get("country") or "").strip().upper() if isinstance(loc_obj, dict) else ""
+        )
+        remote_flag = bool(loc_obj.get("remote")) if isinstance(loc_obj, dict) else None
+        location = ", ".join(p for p in (city, country_code) if p)
+        dept = (item.get("department") or {}).get("label") if isinstance(item.get("department"), dict) else ""
+        exp = (item.get("experienceLevel") or {}).get("label") if isinstance(item.get("experienceLevel"), dict) else ""
+        desc_parts = [title, str(dept or ""), str(exp or "")]
+        description = " · ".join(p for p in desc_parts if p)
+        results.append(
+            _build_job(
+                external_id=pid or raw_url,
+                url=raw_url,
+                title=title,
+                company=company,
+                location=location,
+                description=description,
+                work_model=_infer_work_model(remote_flag, location, description),
+                posted_at=str(item.get("releasedDate") or "") or None,
+                country=country_code or None,
+                requirements=[str(dept).lower()] if dept else [],
+            )
+        )
+    return results
+
+
+# ----------------------------------------------------------------------------- Workable
+
+
+def parse_workable_payload(
+    payload: Any, config: dict[str, Any], limit: int = 50
+) -> list[NormalizedJob]:
+    """Normalize the public Workable widget JSON API (``jobs`` list)."""
+    if not isinstance(payload, dict) or not isinstance(payload.get("jobs"), list):
+        raise FeedFormatError("Workable response has an unexpected shape")
+    slug = str(config.get("company") or "").strip()
+    company = _config_company(config, str(payload.get("name") or company_from_slug(slug)).strip())
+    results: list[NormalizedJob] = []
+    for item in payload["jobs"][:limit]:
+        raw_url = str(item.get("url") or item.get("application_url") or "").strip()
+        if not raw_url:
+            continue
+        title = str(item.get("title") or "Untitled").strip()
+        city = str(item.get("city") or "").strip()
+        country_name = str(item.get("country") or "").strip()
+        location = ", ".join(p for p in (city, country_name) if p)
+        telecommuting = bool(item.get("telecommuting"))
+        dept = str(item.get("department") or "").strip()
+        desc = _strip_html(str(item.get("description") or f"{title} {dept}".strip()))
+        results.append(
+            _build_job(
+                external_id=str(item.get("shortcode") or raw_url),
+                url=raw_url,
+                title=title,
+                company=company,
+                location=location or ("Remote" if telecommuting else ""),
+                description=desc,
+                work_model=_infer_work_model(True if telecommuting else None, location, desc),
+                posted_at=str(item.get("published_on") or "") or None,
+                requirements=[dept.lower()] if dept else [],
+            )
+        )
+    return results
+
+
+# ----------------------------------------------------------------------------- Adzuna (optional API key)
+
+
+def parse_adzuna_payload(
+    payload: Any, config: dict[str, Any], limit: int = 50
+) -> list[NormalizedJob]:
+    """Normalize an Adzuna Jobs API search response (``results`` list)."""
+    if not isinstance(payload, dict) or not isinstance(payload.get("results"), list):
+        raise FeedFormatError("Adzuna response has an unexpected shape")
+    raw_country = str(config.get("country") or "de").strip().upper()
+    country_code = "UK" if raw_country == "GB" else raw_country
+    currency_map = {"DE": "EUR", "NL": "EUR", "FR": "EUR", "AT": "EUR", "UK": "GBP", "US": "USD", "CH": "CHF"}
+    currency = currency_map.get(country_code, "EUR")
+    results: list[NormalizedJob] = []
+    for item in payload["results"][:limit]:
+        raw_url = str(item.get("redirect_url") or "").strip()
+        if not raw_url:
+            continue
+        title = _strip_html(str(item.get("title") or "Untitled"))
+        comp_obj = item.get("company") or {}
+        company = (
+            str(comp_obj.get("display_name") or "").strip() if isinstance(comp_obj, dict) else ""
+        ) or "Unknown"
+        loc_obj = item.get("location") or {}
+        location = (
+            str(loc_obj.get("display_name") or "").strip() if isinstance(loc_obj, dict) else ""
+        )
+        desc = _strip_html(str(item.get("description") or ""))
+        sal_min = int(item["salary_min"]) if isinstance(item.get("salary_min"), (int, float)) else None
+        sal_max = int(item["salary_max"]) if isinstance(item.get("salary_max"), (int, float)) else None
+        cat = (item.get("category") or {}).get("label") if isinstance(item.get("category"), dict) else ""
+        results.append(
+            _build_job(
+                external_id=str(item.get("id") or raw_url),
+                url=raw_url,
+                title=title,
+                company=company,
+                location=location,
+                description=desc,
+                work_model=_infer_work_model(None, location, f"{title} {desc}"),
+                posted_at=str(item.get("created") or "") or None,
+                country=country_code,
+                requirements=[str(cat).lower()] if cat else [],
+                salary=(sal_min, sal_max, currency if (sal_min or sal_max) else None),
+            )
+        )
+    return results
+
+
+# ----------------------------------------------------------------------------- Jooble (optional API key)
+
+
+def parse_jooble_payload(
+    payload: Any, config: dict[str, Any], limit: int = 50
+) -> list[NormalizedJob]:
+    """Normalize a Jooble API response (``jobs`` list)."""
+    if not isinstance(payload, dict) or not isinstance(payload.get("jobs"), list):
+        raise FeedFormatError("Jooble response has an unexpected shape")
+    default_country = str(config.get("country") or "").strip().upper() or None
+    results: list[NormalizedJob] = []
+    for item in payload["jobs"][:limit]:
+        raw_url = str(item.get("link") or "").strip()
+        if not raw_url:
+            continue
+        title = _strip_html(str(item.get("title") or "Untitled"))
+        company = str(item.get("company") or "Unknown").strip()
+        location = str(item.get("location") or "").strip()
+        desc = _strip_html(unescape(str(item.get("snippet") or "")))
+        results.append(
+            _build_job(
+                external_id=str(item.get("id") or raw_url),
+                url=raw_url,
+                title=title,
+                company=company,
+                location=location,
+                description=desc,
+                work_model=_infer_work_model(None, location, f"{title} {desc}"),
+                posted_at=str(item.get("updated") or "") or None,
+                country=_infer_country(location) or default_country or "",
+            )
+        )
+    return results
+
+
+async def fetch_jooble_jobs(
+    config: dict[str, Any],
+    *,
+    limit: int = 50,
+    rate_limit_seconds: float = 2.0,
+    client: httpx.AsyncClient | None = None,
+    limiter: DomainRateLimiter | None = None,
+) -> list[NormalizedJob]:
+    """POST a search query to the Jooble API politely."""
+    from yascareer import adapters
+
+    url = resolve_url("jooble", config, limit=limit)
+    check_url_literal(url)
+    host = urlparse(url).netloc.lower()
+    owns_client = client is None
+    http = client or httpx.AsyncClient(timeout=15.0, headers={"User-Agent": _USER_AGENT})
+    active_limiter = limiter or (adapters.DEFAULT_LIMITER if owns_client else None)
+    body = {
+        "keywords": str(config.get("keywords") or "").strip()[:100],
+        "location": str(config.get("location") or "").strip()[:100],
+        "resultonpage": str(max(1, min(limit, 50))),
+    }
+    try:
+        if active_limiter is not None:
+            await active_limiter.wait(host, rate_limit_seconds)
+        resp = await http.post(url, json=body, headers={"Accept": "application/json"})
+        if resp.status_code == 429:
+            raise RateLimitedError(host)
+        resp.raise_for_status()
+        try:
+            data = resp.json()
+        except ValueError as exc:
+            raise FeedFormatError(f"{host} did not return valid JSON") from exc
+        return parse_jooble_payload(data, config, limit=limit)
+    finally:
+        if owns_client:
+            await http.aclose()
 
 
 # ----------------------------------------------------------------------------- XML (feeds)
