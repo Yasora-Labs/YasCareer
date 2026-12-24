@@ -145,16 +145,19 @@
           <div class="two-col">
             <form id="cvUploadForm" class="panel glass-surface">
               <h2>Import local CV</h2>
-              <p class="muted">Extracts only skills, languages, and roles present in your file. Nothing is sent externally.</p>
+              <p class="muted">Extracts only skills, languages, sections, and ATS layout signals present in your file. Nothing is sent externally.</p>
               <label class="field">
-                <span>CV file (PDF or plain text)</span>
-                <input id="cvFileInput" type="file" accept=".pdf,.txt,.md" />
+                <span>CV file (PDF, DOCX, or plain text)</span>
+                <input id="cvFileInput" type="file" accept=".pdf,.docx,.txt,.md" />
               </label>
               <label class="field">
                 <span>Or paste CV text</span>
                 <textarea id="cvTextInput" rows="6" placeholder="Paste factual CV text here"></textarea>
               </label>
-              <button class="btn-primary" type="submit">Parse into profile</button>
+              <div class="job-actions">
+                <button class="btn-primary" type="submit">Parse into profile</button>
+                <a class="btn-secondary" href="/api/profile/export.docx" download="yascareer-cv-ats.docx">Export ATS DOCX</a>
+              </div>
               <div id="cvImportStatus" class="status-line" aria-live="polite"></div>
             </form>
 
@@ -211,14 +214,59 @@
         <section id="view-sources" class="view-panel">
           <div class="panel glass-surface" id="presetPacks">
             <h2>Source packs</h2>
-            <p class="muted">Public feeds only, with polite per-site rate limits. Switch a pack or a single feed on or off; sync from the list below.</p>
+            <p class="muted">Public feeds only, with polite per-site rate limits. Pick a country default or switch any pack/feed on or off.</p>
+            <div class="row-fields">
+              <label class="field">
+                <span>Quick country defaults</span>
+                <select id="countryPackSelect">
+                  <option value="DE">Germany / DACH (DE, AT, CH)</option>
+                  <option value="UK">United Kingdom (UK)</option>
+                  <option value="US">United States (US)</option>
+                  <option value="NL">Netherlands (NL)</option>
+                  <option value="FR">France (FR)</option>
+                  <option value="GLOBAL">Global Remote</option>
+                </select>
+              </label>
+              <div class="job-actions">
+                <button id="applyCountryPackBtn" class="btn-primary" type="button">Apply country defaults</button>
+              </div>
+            </div>
             <div id="presetPacksList" class="cards-stack"></div>
             <div id="presetsStatus" class="status-line" aria-live="polite"></div>
           </div>
 
+          <form id="jobAlertForm" class="panel glass-surface">
+            <h2>Import job alerts (LinkedIn, XING, StepStone, Indeed)</h2>
+            <p class="muted">Paste a job alert email or job links you received. YasCareer parses them locally without scraping restricted boards and runs CV screening automatically.</p>
+            <div class="row-fields">
+              <label class="field">
+                <span>Alert subject (optional)</span>
+                <input id="alertSubject" type="text" placeholder="e.g. New Python jobs in Germany" />
+              </label>
+              <label class="field">
+                <span>Board hint</span>
+                <select id="alertSourceHint">
+                  <option value="">Auto-detect</option>
+                  <option value="linkedin">LinkedIn</option>
+                  <option value="xing">XING</option>
+                  <option value="stepstone">StepStone</option>
+                  <option value="indeed">Indeed</option>
+                </select>
+              </label>
+            </div>
+            <label class="field">
+              <span>Job alert email text or links</span>
+              <textarea id="alertBody" rows="4" required placeholder="Paste job titles, companies, and URLs from LinkedIn, XING, StepStone, or Indeed alerts"></textarea>
+            </label>
+            <div class="job-actions">
+              <button class="btn-primary" type="submit">Import &amp; screen jobs</button>
+            </div>
+            <div id="alertImportStatus" class="status-line" aria-live="polite"></div>
+          </form>
+
           <form id="detectSourceForm" class="panel glass-surface">
             <h2>Track any company</h2>
-            <p class="muted">Paste a careers page. Personio, Greenhouse and Lever boards are detected automatically; other pages are read only if robots.txt allows it and they publish JobPosting data.</p>
+            <p class="muted">Paste a careers page. Personio, Greenhouse, Lever, Ashby, SmartRecruiters, and Workable boards are detected automatically; other pages are read only if robots.txt allows it and they publish JobPosting data.</p>
             <div class="row-fields">
               <label class="field">
                 <span>Careers page URL</span>
@@ -234,7 +282,7 @@
 
           <form id="addSourceForm" class="panel glass-surface">
             <h2>Add authorized job source</h2>
-            <p class="muted">Supports public Arbeitnow, Remotive, Greenhouse, Lever, Personio, Bundesagentur, RSS/Atom feeds, or manual local entries. Blocked domains are rejected.</p>
+            <p class="muted">Supports public Arbeitnow, Remotive, Greenhouse, Lever, Personio, Ashby, SmartRecruiters, Workable, Bundesagentur, Adzuna, Jooble, RSS/Atom feeds, or manual local entries. Blocked domains are rejected.</p>
             <div class="row-fields">
               <label class="field">
                 <span>Source name</span>
@@ -248,7 +296,12 @@
                   <option value="greenhouse">Greenhouse board</option>
                   <option value="lever">Lever company</option>
                   <option value="personio">Personio company</option>
+                  <option value="ashby">Ashby company</option>
+                  <option value="smartrecruiters">SmartRecruiters company</option>
+                  <option value="workable">Workable company</option>
                   <option value="bundesagentur">Bundesagentur (search term)</option>
+                  <option value="adzuna">Adzuna (API key via env)</option>
+                  <option value="jooble">Jooble (API key via env)</option>
                   <option value="feed">RSS / Atom job feed</option>
                   <option value="jsonld">Careers page (JobPosting data)</option>
                   <option value="manual">Manual local</option>
@@ -258,7 +311,7 @@
             <div class="row-fields">
               <label class="field">
                 <span id="srcConfigLabel">Feed URL (optional for default)</span>
-                <input id="srcConfigValue" type="text" placeholder="https://remotive.com/api/remote-jobs or board token" />
+                <input id="srcConfigValue" type="text" placeholder="https://remotive.com/api/remote-jobs or company slug" />
               </label>
               <label class="field">
                 <span>Rate limit (seconds)</span>
