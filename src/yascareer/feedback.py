@@ -31,15 +31,24 @@ def dismiss_job(
                 job_id, dedupe_key, company_norm, reason, block_company, created_at
             ) VALUES (?, ?, ?, ?, ?, ?)
             """,
-            (job_id, dedupe_key, company_norm, reason.strip()[:120] or "dismissed", 1 if block_company else 0, now),
+            (
+                job_id,
+                dedupe_key,
+                company_norm,
+                reason.strip()[:120] or "dismissed",
+                1 if block_company else 0,
+                now,
+            ),
         )
         conn.execute(
-            "UPDATE jobs SET posting_status = 'dismissed' WHERE id = ? OR (dedupe_key != '' AND dedupe_key = ?)",
+            "UPDATE jobs SET posting_status = 'dismissed' "
+            "WHERE id = ? OR (dedupe_key != '' AND dedupe_key = ?)",
             (job_id, dedupe_key),
         )
         if block_company and company_norm:
             conn.execute(
-                "UPDATE jobs SET posting_status = 'dismissed' WHERE posting_status = 'active' AND LOWER(company) LIKE ?",
+                "UPDATE jobs SET posting_status = 'dismissed' "
+                "WHERE posting_status = 'active' AND LOWER(company) LIKE ?",
                 (f"%{company_norm.split()[0]}%",),
             )
         record_event(

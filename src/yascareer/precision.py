@@ -75,19 +75,12 @@ def _norm_cefr_level(raw: str) -> str:
 def extract_language_requirements(text: str) -> dict[str, str]:
     """Extract highest CEFR/proficiency level mentioned per language code (e.g. {'de': 'C1'})."""
     found: dict[str, tuple[int, str]] = {}
-    for match in _LANG_CEFR_RE.finditer(text):
+    for match in _CEFR_LANG_RE.finditer(text):
         level = _norm_cefr_level(match.group(1))
         code = _norm_lang_code(match.group(2))
         rank = _CEFR_RANK.get(level.lower(), 0)
         if rank > found.get(code, (0, ""))[0]:
             found[code] = (rank, level)
-    for match in _LANG_CEFR_RE.finditer(text):
-        level = _norm_cefr_level(match.group(1))
-        code = _norm_lang_code(match.group(2))
-        rank = _CEFR_RANK.get(level.lower(), 0)
-        if rank > found.get(code, (0, ""))[0]:
-            found[code] = (rank, level)
-    # Also check reversed order (language before level)
     for match in _LANG_CEFR_RE.finditer(text):
         code = _norm_lang_code(match.group(1))
         level = _norm_cefr_level(match.group(2))
@@ -113,7 +106,6 @@ def _parse_amount(token: str | None) -> float | None:
             return float(cleaned[:-1]) * 1000.0
         except ValueError:
             return None
-    # Handle European thousands (85.000) vs US thousands (85,000)
     if re.fullmatch(r"\d{2,3}\.\d{3}", cleaned):
         return float(cleaned.replace(".", ""))
     if re.fullmatch(r"\d{2,3},\d{3}", cleaned):

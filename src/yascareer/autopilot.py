@@ -125,7 +125,9 @@ def ingest_eml_directory(conn: sqlite3.Connection, watch_dir: str) -> dict[str, 
                         payload = part.get_payload(decode=True)
                         if payload:
                             body_parts.append(
-                                payload.decode(part.get_content_charset() or "utf-8", errors="replace")
+                                payload.decode(
+                                    part.get_content_charset() or "utf-8", errors="replace"
+                                )
                             )
             else:
                 payload = msg.get_payload(decode=True)
@@ -244,7 +246,9 @@ def list_autopilot_runs(conn: sqlite3.Connection, *, limit: int = 20) -> list[di
 
 def build_daily_digest(conn: sqlite3.Connection, *, hours: int = 24) -> dict[str, Any]:
     """Return a concise digest of new jobs, top matches, and recent Autopilot/Auto-Apply runs."""
-    cutoff = (datetime.now(timezone.utc) - timedelta(hours=hours)).replace(microsecond=0).isoformat()
+    cutoff = (
+        datetime.now(timezone.utc) - timedelta(hours=hours)
+    ).replace(microsecond=0).isoformat()
     new_jobs = conn.execute(
         """
         SELECT id, title, company, location, country, work_model, score, posted_at, discovered_at

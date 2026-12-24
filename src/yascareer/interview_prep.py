@@ -28,7 +28,9 @@ def verify_grounding_diff(profile: dict[str, Any], draft_text: str) -> dict[str,
         elif isinstance(val, str):
             raw_cv += "\n" + val.lower()
 
-    draft_keywords = extract_job_keywords({"title": "", "description": draft_text, "requirements": []})
+    draft_keywords = extract_job_keywords(
+        {"title": "", "description": draft_text, "requirements": []}
+    )
     ungrounded: list[str] = []
     for kw in draft_keywords:
         if kw not in known_skills and kw not in raw_cv:
@@ -58,7 +60,9 @@ def build_bilingual_cover_letter(
     verified_skills = sections.get("skills") or profile.get("skills") or []
     highlighted = matched[:6] if matched else verified_skills[:5]
     skills_str = ", ".join(highlighted) if highlighted else "meinen dokumentierten Kenntnissen"
-    highlights = [str(x).strip() for x in (sections.get("experience") or [])[:2] if str(x).strip()]
+    highlights = [
+        str(x).strip() for x in (sections.get("experience") or [])[:2] if str(x).strip()
+    ]
 
     if lang == "de":
         parts = [
@@ -149,7 +153,10 @@ def build_interview_prep_brief(
 
     md_lines = [
         f"# Interview Prep: {role_title} at {company}",
-        f"- Language mode: {lang.upper()} | ATS score: {audit.get('ats_score')}% | Keyword match: {audit.get('keyword_match_percent')}%",
+        (
+            f"- Language mode: {lang.upper()} | ATS score: {audit.get('ats_score')}% | "
+            f"Keyword match: {audit.get('keyword_match_percent')}%"
+        ),
         "",
         "## Verified Strengths to Highlight",
         *([f"- {s}" for s in matched] or ["- Review profile skills before call."]),
