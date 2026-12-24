@@ -1,4 +1,4 @@
-"""Bounded async background queue worker with pause/resume/cancel and crash recovery."""
+"""Bounded async background queue worker with pause/resume/cancel, recovery, and Autopilot."""
 
 from __future__ import annotations
 
@@ -124,7 +124,6 @@ class QueueWorker:
         try:
             async with self.semaphore:
                 await asyncio.wait_for(self._execute_job(row), timeout=self.task_timeout_seconds)
-            # Re-check if paused/cancelled while running
             latest = self.conn.execute(
                 "SELECT status FROM queue_jobs WHERE id = ?", (queue_id,)
             ).fetchone()
@@ -138,7 +137,6 @@ class QueueWorker:
                     (done_at, done_at, queue_id),
                 )
         except asyncio.CancelledError:
-            # Pause or cancel already updated DB status
             return
         except Exception as exc:
             err = redact_sensitive(str(exc))
@@ -203,6 +201,7 @@ class QueueWorker:
                     "country": r["country"],
                     "salary_min": r["salary_min"],
                     "salary_max": r["salary_max"],
+                    "salary_currency": r["salary_currency"],
                 }
                 result = score_job(job_dict, profile, weights=weights)
                 self.conn.execute(
@@ -238,8 +237,15 @@ class QueueWorker:
         self._stop_event.clear()
 
         async def _loop() -> None:
+            from yascareer.autopilot import is_autopilot_due, run_autopilot_cycle
+
             while not self._stop_event.is_set():
                 await self.run_pending_once()
+                try:
+                    if is_autopilot_due(self.conn):
+                        await run_autopilot_cycle(self.conn, self, trigger="scheduled")
+                except Exception:
+                    pass
                 try:
                     await asyncio.wait_for(self._stop_event.wait(), timeout=poll_interval)
                 except asyncio.TimeoutError:

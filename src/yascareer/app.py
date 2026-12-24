@@ -45,6 +45,13 @@ from yascareer.auto_apply import (
     run_auto_apply,
     update_auto_apply_config,
 )
+from yascareer.autopilot import (
+    build_daily_digest,
+    get_autopilot_config,
+    list_autopilot_runs,
+    run_autopilot_cycle,
+    update_autopilot_config,
+)
 from yascareer.backup import (
     create_sqlite_backup_file,
     export_applications_csv,
@@ -57,7 +64,12 @@ from yascareer.backup import (
     update_settings,
 )
 from yascareer.browser_adapter import get_browser_engine_status
-from yascareer.cv_export import build_tailored_cv, render_ats_docx, render_ats_markdown
+from yascareer.cv_export import (
+    build_tailored_cv,
+    render_ats_docx,
+    render_ats_markdown,
+    render_ats_pdf,
+)
 from yascareer.cv_parser import (
     DocxLimitError,
     PdfLimitError,
@@ -76,6 +88,13 @@ from yascareer.db import (
     utc_now,
 )
 from yascareer.demo import load_synthetic_demo_into_conn
+from yascareer.feedback import dismiss_job, list_blocked_companies, unblock_company
+from yascareer.interview_prep import (
+    get_interview_prep,
+    list_interview_preps,
+    prepare_and_save_interview_prep,
+    verify_grounding_diff,
+)
 from yascareer.job_alerts import parse_job_alert
 from yascareer.models import (
     ApplicationCreate,
@@ -84,12 +103,15 @@ from yascareer.models import (
     AutoApplyConfigUpdate,
     AutoApplyConfirmRequest,
     AutoApplyRunRequest,
+    AutopilotConfigUpdate,
     CountryPackApply,
     CVRevisionUpdate,
     CVSectionsUpdate,
     CVTailorRequest,
+    DismissJobRequest,
     EmailImportRequest,
     InterviewCreate,
+    InterviewPrepRequest,
     InterviewUpdate,
     JobAlertImportRequest,
     PreparePackRequest,
@@ -105,6 +127,12 @@ from yascareer.models import (
     UpdatePrefs,
     UpdateSkip,
     UpdateToken,
+)
+from yascareer.notifications import (
+    create_notification,
+    list_notifications,
+    mark_all_notifications_read,
+    mark_notification_read,
 )
 from yascareer.presets import (
     apply_country_defaults,
@@ -472,6 +500,24 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
     def api_reminders(days: int = Query(default=14, ge=1, le=365)) -> list[dict[str, Any]]:
         return build_reminders(app.state.db, days)
 
+    @app.get("/api/notifications")
+    def api_list_notifications(
+        unread_only: bool = Query(default=False),
+        limit: int = Query(default=50, ge=1, le=200),
+    ) -> dict[str, Any]:
+        return list_notifications(app.state.db, unread_only=unread_only, limit=limit)
+
+    @app.post("/api/notifications/{notification_id}/read")
+    def api_mark_notification_read(notification_id: int) -> dict[str, Any]:
+        try:
+            return mark_notification_read(app.state.db, notification_id)
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    @app.post("/api/notifications/read-all")
+    def api_mark_all_notifications_read() -> dict[str, int]:
+        return mark_all_notifications_read(app.state.db)
+
     @app.get("/api/export/jobs.csv", response_class=PlainTextResponse)
     def api_export_jobs_csv() -> PlainTextResponse:
         csv_text = export_jobs_csv(app.state.db)
@@ -616,6 +662,16 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             headers={"Content-Disposition": 'attachment; filename="yascareer-cv-ats.docx"'},
         )
 
+    @app.get("/api/profile/export.pdf")
+    def api_export_profile_pdf() -> Response:
+        sections = _profile_export_sections()
+        pdf_bytes = render_ats_pdf(sections, title=str(sections["display_name"]))
+        return Response(
+            content=pdf_bytes,
+            media_type="application/pdf",
+            headers={"Content-Disposition": 'attachment; filename="yascareer-cv-ats.pdf"'},
+        )
+
     @app.get("/api/profile/export.md", response_class=PlainTextResponse)
     def api_export_profile_markdown() -> PlainTextResponse:
         sections = _profile_export_sections()
@@ -662,16 +718,110 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         job_id: int, payload: PreparePackRequest | None = None
     ) -> dict[str, Any]:
         try:
-            return prepare_application_pack(
+            pack = prepare_application_pack(
                 app.state.db,
                 job_id,
                 notes=payload.notes if payload else "",
                 stage=payload.stage if payload else "ready_for_review",
             )
+            app_obj = pack["application"]
+            create_notification(
+                app.state.db,
+                kind="pack_ready",
+                title=f"Tailored CV & letter ready: {app_obj['job_title']}",
+                body=f"Prepared for {app_obj['job_company']}. Review and confirm when ready.",
+                entity_type="application",
+                entity_id=int(app_obj["id"]),
+            )
+            return pack
         except KeyError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.post("/api/jobs/{job_id}/dismiss")
+    def api_dismiss_job(job_id: int, payload: DismissJobRequest | None = None) -> dict[str, Any]:
+        try:
+            return dismiss_job(
+                app.state.db,
+                job_id,
+                reason=payload.reason if payload else "dismissed",
+                block_company=payload.block_company if payload else False,
+            )
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    @app.get("/api/blocked-companies")
+    def api_list_blocked_companies() -> list[dict[str, Any]]:
+        return list_blocked_companies(app.state.db)
+
+    @app.delete("/api/blocked-companies/{company_norm}")
+    def api_unblock_company(company_norm: str) -> dict[str, Any]:
+        return unblock_company(app.state.db, company_norm)
+
+    @app.post("/api/jobs/{job_id}/interview-prep")
+    def api_prepare_interview(
+        job_id: int, payload: InterviewPrepRequest | None = None
+    ) -> dict[str, Any]:
+        try:
+            prep = prepare_and_save_interview_prep(
+                app.state.db,
+                job_id,
+                application_id=payload.application_id if payload else None,
+            )
+            create_notification(
+                app.state.db,
+                kind="interview_prep_ready",
+                title=f"Interview prep ready: {prep['role_title']}",
+                body=f"Tailored strengths, gaps, and questions prepared for {prep['company']}.",
+                entity_type="interview_prep",
+                entity_id=int(prep["id"]),
+            )
+            return prep
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    @app.get("/api/interview-preps")
+    def api_list_interview_preps(job_id: int | None = Query(default=None)) -> list[dict[str, Any]]:
+        return list_interview_preps(app.state.db, job_id=job_id)
+
+    @app.get("/api/interview-preps/{prep_id}")
+    def api_get_interview_prep(prep_id: int) -> dict[str, Any]:
+        try:
+            return get_interview_prep(app.state.db, prep_id)
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    @app.get("/api/autopilot/config")
+    def api_get_autopilot_config() -> dict[str, Any]:
+        return get_autopilot_config(app.state.db)
+
+    @app.put("/api/autopilot/config")
+    def api_update_autopilot_config(payload: AutopilotConfigUpdate) -> dict[str, Any]:
+        try:
+            return update_autopilot_config(app.state.db, payload.model_dump(exclude_none=True))
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.post("/api/autopilot/run")
+    async def api_run_autopilot() -> dict[str, Any]:
+        return await run_autopilot_cycle(
+            app.state.db,
+            app.state.worker,
+            trigger="manual",
+            client=app.state.source_http_client,
+            page_adapter=app.state.page_adapter,
+        )
+
+    @app.get("/api/autopilot/runs")
+    def api_list_autopilot_runs(
+        limit: int = Query(default=20, ge=1, le=100),
+    ) -> list[dict[str, Any]]:
+        return list_autopilot_runs(app.state.db, limit=limit)
+
+    @app.get("/api/digest")
+    def api_daily_digest(hours: int = Query(default=24, ge=1, le=168)) -> dict[str, Any]:
+        return build_daily_digest(app.state.db, hours=hours)
 
     @app.get("/api/cv/revisions")
     def api_list_cv_revisions(
@@ -722,6 +872,20 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             headers={"Content-Disposition": f'attachment; filename="{filename}"'},
         )
 
+    @app.get("/api/cv/revisions/{revision_id}/export.pdf")
+    def api_export_cv_revision_pdf(revision_id: int) -> Response:
+        try:
+            rev = get_cv_revision(app.state.db, revision_id)
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        pdf_bytes = render_ats_pdf(rev["sections"], title=rev["title"] or "Curriculum Vitae")
+        filename = f"yascareer-cv-revision-{revision_id}.pdf"
+        return Response(
+            content=pdf_bytes,
+            media_type="application/pdf",
+            headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+        )
+
     @app.get("/api/cv/revisions/{revision_id}/export.md", response_class=PlainTextResponse)
     def api_export_cv_revision_markdown(revision_id: int) -> PlainTextResponse:
         try:
@@ -755,7 +919,20 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
     @app.post("/api/auto-apply/run")
     def api_run_auto_apply(payload: AutoApplyRunRequest | None = None) -> dict[str, Any]:
         override = payload.model_dump(exclude_none=True) if payload else None
-        return run_auto_apply(app.state.db, config_override=override)
+        run = run_auto_apply(app.state.db, config_override=override)
+        if run.get("prepared_count", 0) > 0:
+            create_notification(
+                app.state.db,
+                kind="auto_apply_ready",
+                title=f"Auto-Apply prepared {run['prepared_count']} application(s)",
+                body=(
+                    f"Run #{run['id']} tailored CVs and cover letters. "
+                    "Review and type CONFIRM SEND when ready."
+                ),
+                entity_type="auto_apply",
+                entity_id=int(run["id"]),
+            )
+        return run
 
     @app.get("/api/auto-apply/runs")
     def api_list_auto_apply_runs(
@@ -775,13 +952,23 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         run_id: int, payload: AutoApplyConfirmRequest
     ) -> dict[str, Any]:
         try:
-            return confirm_auto_apply_run(
+            res = confirm_auto_apply_run(
                 app.state.db,
                 run_id,
                 confirmed_by_user=payload.confirmed_by_user,
                 confirmation_phrase=payload.confirmation_phrase,
                 item_ids=payload.item_ids,
             )
+            if res.get("receipts"):
+                create_notification(
+                    app.state.db,
+                    kind="auto_apply_confirmed",
+                    title=f"Confirmed {len(res['receipts'])} application(s) in Run #{run_id}",
+                    body="Receipts recorded locally in your application log.",
+                    entity_type="auto_apply",
+                    entity_id=run_id,
+                )
+            return res
         except KeyError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
         except ConfirmationRequiredError as exc:
@@ -1237,7 +1424,7 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         return {"status": "started"}
 
     @app.post("/api/applications/{app_id}/ai-draft")
-    def api_ai_draft(app_id: int, payload: dict[str, str]) -> dict[str, str]:
+    def api_ai_draft(app_id: int, payload: dict[str, str]) -> dict[str, Any]:
         kind = "cv" if payload.get("kind") == "cv" else "cover"
         try:
             found = get_application(app.state.db, app_id)
@@ -1245,10 +1432,12 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
         row = app.state.db.execute("SELECT * FROM jobs WHERE id = ?", (found["job_id"],)).fetchone()
         saved = get_settings(app.state.db)
+        profile = get_profile(app.state.db)
         draft = found["cv_draft" if kind == "cv" else "cover_letter_draft"] or ""
-        prompt = ai.draft_prompt(kind, get_profile(app.state.db), dict(row) if row else {}, draft)
+        prompt = ai.draft_prompt(kind, profile, dict(row) if row else {}, draft)
         try:
-            return {"text": ai.generate(saved["ai_provider"], saved["ai_model"], prompt)}
+            text = ai.generate(saved["ai_provider"], saved["ai_model"], prompt)
+            return {"text": text, "grounding": verify_grounding_diff(profile, text)}
         except ai.AIError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -1292,6 +1481,28 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         return Response(
             content=docx_bytes,
             media_type=_DOCX_MIME,
+            headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+        )
+
+    @app.get("/api/applications/{app_id}/export.pdf")
+    def api_export_application_pdf(app_id: int) -> Response:
+        try:
+            app_obj = get_application(app.state.db, app_id)
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        rev_id = app_obj.get("cv_revision_id")
+        if rev_id is not None:
+            rev = get_cv_revision(app.state.db, int(rev_id))
+            sections = rev["sections"]
+        else:
+            sections = _profile_export_sections()
+        pdf_bytes = render_ats_pdf(
+            sections, title=f"{app_obj['job_title']} - {app_obj['job_company']}"
+        )
+        filename = f"yascareer-application-{app_id}-cv.pdf"
+        return Response(
+            content=pdf_bytes,
+            media_type="application/pdf",
             headers={"Content-Disposition": f'attachment; filename="{filename}"'},
         )
 
