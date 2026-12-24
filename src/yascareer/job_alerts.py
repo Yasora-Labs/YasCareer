@@ -58,7 +58,11 @@ _STRIP_PARAMS = frozenset(
 def detect_alert_provider(subject: str = "", sender: str = "", body: str = "") -> str:
     """Identify which job board produced the alert (linkedin, xing, stepstone, indeed, generic)."""
     combined = f"{sender} {subject} {body}".lower()
-    if "linkedin.com" in combined or "jobalerts-noreply@linkedin" in combined or "linkedin" in sender.lower():
+    if (
+        "linkedin.com" in combined
+        or "jobalerts-noreply@linkedin" in combined
+        or "linkedin" in sender.lower()
+    ):
         return "linkedin"
     if "xing.com" in combined or "xing" in sender.lower():
         return "xing"
@@ -113,11 +117,18 @@ def _is_job_url(url: str, provider: str) -> bool:
     if provider == "stepstone" or "stepstone." in host:
         return "stellenangebote" in path or "/job/" in path or "/jobs/" in path or "--" in path
     if provider == "indeed" or "indeed." in host:
-        return "/viewjob" in path or "/rc/clk" in path or "jk=" in parsed.query.lower() or "/job/" in path
+        return (
+            "/viewjob" in path
+            or "/rc/clk" in path
+            or "jk=" in parsed.query.lower()
+            or "/job/" in path
+        )
     return True
 
 
-def _extract_meta_from_context(context_lines: list[str], fallback_title: str) -> tuple[str, str, str]:
+def _extract_meta_from_context(
+    context_lines: list[str], fallback_title: str
+) -> tuple[str, str, str]:
     """Extract (title, company, location) from non-URL lines immediately preceding a job link."""
     cleaned = [
         re.sub(r"^[\-\*•·\d.)\s]+", "", ln).strip()
@@ -165,7 +176,7 @@ def _extract_meta_from_context(context_lines: list[str], fallback_title: str) ->
         return title, tail[1], ""
 
     title, second, third = tail[0], tail[1], tail[2]
-    # If third line looks like a salary or "Posted 2 days ago", treat second as "Company · Location"
+    # If third line looks like "Posted 2 days ago", treat second as "Company · Location"
     if re.search(r"\b(ago|vor \d+|easy apply|schnellbewerbung)\b", third, re.I):
         sub = [p.strip() for p in re.split(r"\s+[·•|\-—]\s+", second) if p.strip()]
         if len(sub) >= 2:
@@ -202,8 +213,10 @@ def parse_job_alert(
 
     Returns ``{"provider": str, "jobs": list[NormalizedJob]}``.
     """
-    provider = source_hint.strip().lower() if source_hint.strip() else detect_alert_provider(
-        subject, sender, body
+    provider = (
+        source_hint.strip().lower()
+        if source_hint.strip()
+        else detect_alert_provider(subject, sender, body)
     )
     if provider not in ("linkedin", "xing", "stepstone", "indeed", "generic"):
         provider = detect_alert_provider(subject, sender, body)
@@ -258,7 +271,8 @@ def parse_job_alert(
                 if part
             ).strip()
             country = _infer_country(location) or _default_country_for_url(canonical, provider)
-            ext_id = f"alert-{provider}-{hashlib.sha256(canonical.encode('utf-8')).hexdigest()[:12]}"
+            url_hash = hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:12]
+            ext_id = f"alert-{provider}-{url_hash}"
             jobs.append(
                 NormalizedJob(
                     external_id=ext_id,

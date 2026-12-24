@@ -55,7 +55,9 @@ def build_tailored_cv(
     ordered_skills = matched_first + other_skills
 
     # Order experience and project bullets by keyword relevance (stable for ties).
-    experience = [str(x).strip() for x in (base_sections.get("experience") or []) if str(x).strip()]
+    experience = [
+        str(x).strip() for x in (base_sections.get("experience") or []) if str(x).strip()
+    ]
     ordered_experience = sorted(
         experience,
         key=lambda line: _keyword_hits(line, job_keywords),
@@ -71,7 +73,8 @@ def build_tailored_cv(
     certifications = [
         str(x).strip() for x in (base_sections.get("certifications") or []) if str(x).strip()
     ]
-    languages = [str(x).strip() for x in (profile.get("languages") or base_sections.get("languages") or []) if str(x).strip()]
+    raw_langs = profile.get("languages") or base_sections.get("languages") or []
+    languages = [str(x).strip() for x in raw_langs if str(x).strip()]
 
     name = str(profile.get("display_name") or "Candidate").strip() or "Candidate"
     headline = str(profile.get("headline") or base_sections.get("headline") or "").strip()
@@ -155,22 +158,29 @@ def build_tailored_cv(
 
 _CONTENT_TYPES_XML = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
-  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+  <Default Extension="rels"
+    ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
   <Default Extension="xml" ContentType="application/xml"/>
-  <Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>
-  <Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>
+  <Override PartName="/word/document.xml"
+    ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>
+  <Override PartName="/word/styles.xml"
+    ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>
 </Types>
 """
 
 _RELS_XML = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
-  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>
+  <Relationship Id="rId1"
+    Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument"
+    Target="word/document.xml"/>
 </Relationships>
 """
 
 _DOC_RELS_XML = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
-  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
+  <Relationship Id="rId1"
+    Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles"
+    Target="styles.xml"/>
 </Relationships>
 """
 

@@ -204,9 +204,13 @@ def _run_layout_and_section_checks(
     textboxes = int(meta.get("textbox_count") or 0)
     columns = int(meta.get("column_count") or 1)
     box_chars = bool(re.search(r"[│┌┐└┘├┤┬┴┼═║]", cv_text))
-    single_col_ok = tables == 0 and drawings == 0 and textboxes == 0 and columns <= 1 and not box_chars
+    single_col_ok = (
+        tables == 0 and drawings == 0 and textboxes == 0 and columns <= 1 and not box_chars
+    )
     if single_col_ok:
-        layout_msg = "Clean single-column text layout (no tables, text boxes, or embedded graphics)."
+        layout_msg = (
+            "Clean single-column text layout (no tables, text boxes, or embedded graphics)."
+        )
     else:
         issues = []
         if tables:
@@ -262,11 +266,12 @@ def audit_cv_for_job(
     effective_text = (
         cv_text if cv_text is not None else str(profile.get("raw_cv_text") or "")
     ).strip()
-    sections = (
-        cv_sections
-        if cv_sections is not None
-        else (profile.get("cv_sections") or (parse_cv_sections(effective_text) if effective_text else {}))
-    )
+    if cv_sections is not None:
+        sections = cv_sections
+    else:
+        sections = profile.get("cv_sections") or (
+            parse_cv_sections(effective_text) if effective_text else {}
+        )
     meta = layout_meta if layout_meta is not None else (profile.get("cv_layout_meta") or {})
 
     job_keywords = extract_job_keywords(job)

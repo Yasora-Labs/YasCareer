@@ -240,7 +240,8 @@ def _infer_country(location: str) -> str:
         return "AT"
     if any(tok in lower for tok in ("switzerland", "schweiz", "zurich", "zürich", "geneva")):
         return "CH"
-    if any(tok in lower for tok in ("netherlands", "nederland", "amsterdam", "rotterdam", "utrecht")):
+    nl_places = ("netherlands", "nederland", "amsterdam", "rotterdam", "utrecht")
+    if any(tok in lower for tok in nl_places):
         return "NL"
     if any(tok in lower for tok in ("france", "paris", "lyon", "marseille", "toulouse")):
         return "FR"

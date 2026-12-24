@@ -354,9 +354,8 @@ def parse_ashby_payload(
             continue
         title = str(item.get("title") or "Untitled").strip()
         location = str(item.get("location") or "").strip()
-        desc = str(
-            item.get("descriptionPlain") or _strip_html(unescape(str(item.get("descriptionHtml") or "")))
-        ).strip()
+        raw_html = unescape(str(item.get("descriptionHtml") or ""))
+        desc = str(item.get("descriptionPlain") or _strip_html(raw_html)).strip()
         is_remote = item.get("isRemote")
         wt = str(item.get("workplaceType") or "").strip().lower()
         work_model = workplace_map.get(
@@ -411,8 +410,10 @@ def parse_smartrecruiters_payload(
         )
         remote_flag = bool(loc_obj.get("remote")) if isinstance(loc_obj, dict) else None
         location = ", ".join(p for p in (city, country_code) if p)
-        dept = (item.get("department") or {}).get("label") if isinstance(item.get("department"), dict) else ""
-        exp = (item.get("experienceLevel") or {}).get("label") if isinstance(item.get("experienceLevel"), dict) else ""
+        dept_obj = item.get("department")
+        dept = dept_obj.get("label") if isinstance(dept_obj, dict) else ""
+        exp_obj = item.get("experienceLevel")
+        exp = exp_obj.get("label") if isinstance(exp_obj, dict) else ""
         desc_parts = [title, str(dept or ""), str(exp or "")]
         description = " · ".join(p for p in desc_parts if p)
         results.append(
@@ -482,7 +483,15 @@ def parse_adzuna_payload(
         raise FeedFormatError("Adzuna response has an unexpected shape")
     raw_country = str(config.get("country") or "de").strip().upper()
     country_code = "UK" if raw_country == "GB" else raw_country
-    currency_map = {"DE": "EUR", "NL": "EUR", "FR": "EUR", "AT": "EUR", "UK": "GBP", "US": "USD", "CH": "CHF"}
+    currency_map = {
+        "DE": "EUR",
+        "NL": "EUR",
+        "FR": "EUR",
+        "AT": "EUR",
+        "UK": "GBP",
+        "US": "USD",
+        "CH": "CHF",
+    }
     currency = currency_map.get(country_code, "EUR")
     results: list[NormalizedJob] = []
     for item in payload["results"][:limit]:
@@ -499,9 +508,12 @@ def parse_adzuna_payload(
             str(loc_obj.get("display_name") or "").strip() if isinstance(loc_obj, dict) else ""
         )
         desc = _strip_html(str(item.get("description") or ""))
-        sal_min = int(item["salary_min"]) if isinstance(item.get("salary_min"), (int, float)) else None
-        sal_max = int(item["salary_max"]) if isinstance(item.get("salary_max"), (int, float)) else None
-        cat = (item.get("category") or {}).get("label") if isinstance(item.get("category"), dict) else ""
+        raw_min = item.get("salary_min")
+        raw_max = item.get("salary_max")
+        sal_min = int(raw_min) if isinstance(raw_min, (int, float)) else None
+        sal_max = int(raw_max) if isinstance(raw_max, (int, float)) else None
+        cat_obj = item.get("category")
+        cat = cat_obj.get("label") if isinstance(cat_obj, dict) else ""
         results.append(
             _build_job(
                 external_id=str(item.get("id") or raw_url),
