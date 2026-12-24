@@ -1,4 +1,4 @@
-"""Offline tests for country source packs, ATS/API adapters, and job alert parsers."""
+"""Offline tests for international source packs, auto-stack setup, ATS/API adapters, and alerts."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from yascareer.adapters import resolve_source_url
+from yascareer.adapters import _infer_country, resolve_source_url
 from yascareer.app import create_app
 from yascareer.job_alerts import canonicalize_alert_url, detect_alert_provider, parse_job_alert
 from yascareer.presets import default_pack_for_country
@@ -25,13 +25,26 @@ def test_default_pack_for_country_mapping() -> None:
     assert default_pack_for_country("AT") == "germany"
     assert default_pack_for_country("CH") == "germany"
     assert default_pack_for_country("UK") == "uk"
+    assert default_pack_for_country("IE") == "uk"
     assert default_pack_for_country("US") == "us"
+    assert default_pack_for_country("CA") == "canada"
     assert default_pack_for_country("NL") == "netherlands"
+    assert default_pack_for_country("BE") == "netherlands"
     assert default_pack_for_country("FR") == "france"
+    assert default_pack_for_country("SE") == "nordics"
+    assert default_pack_for_country("ES") == "spain_portugal"
+    assert default_pack_for_country("IT") == "italy"
+    assert default_pack_for_country("PL") == "poland_cee"
+    assert default_pack_for_country("AU") == "australia_nz"
     assert default_pack_for_country("JP") == "global_remote"
 
+    assert _infer_country("Stockholm, Sweden") == "SE"
+    assert _infer_country("Toronto, Canada") == "CA"
+    assert _infer_country("Warsaw, Poland") == "PL"
+    assert _infer_country("Sydney, Australia") == "AU"
 
-def test_country_pack_endpoint(tmp_path: Path) -> None:
+
+def test_country_pack_and_auto_stack_endpoint(tmp_path: Path) -> None:
     app = create_app(tmp_path / "country_packs.db")
     with TestClient(app) as client:
         res = client.post(
@@ -43,6 +56,28 @@ def test_country_pack_endpoint(tmp_path: Path) -> None:
         assert data["country"] == "NL"
         assert data["packs_enabled"] == ["netherlands", "global_remote"]
         assert len(data["source_ids"]) >= 4
+
+        # Set a Java/Spring Boot profile and auto-configure for Germany
+        client.put(
+            "/api/profile",
+            json={"skills": ["java", "spring boot", "hibernate", "kafka"], "country": "DE"},
+        )
+        auto_de = client.post(
+            "/api/sources/presets/country",
+            json={"country": "DE", "include_global": True, "auto_stack": True},
+        )
+        assert auto_de.status_code == 200
+        auto_data = auto_de.json()
+        assert any(s["name"] == "Bundesagentur: Java (Auto stack)" for s in auto_data["stack_sources"])
+
+        # Auto-configure for Canada creates a Remotive stack feed
+        auto_ca = client.post(
+            "/api/sources/presets/country",
+            json={"country": "CA", "include_global": False, "auto_stack": True},
+        )
+        assert auto_ca.status_code == 200
+        ca_data = auto_ca.json()
+        assert any(s["name"] == "Remotive: Java (Auto stack)" for s in ca_data["stack_sources"])
 
 
 def test_new_ats_and_api_key_adapters() -> None:
@@ -153,7 +188,7 @@ def test_new_ats_and_api_key_adapters() -> None:
         resolve_source_url("jooble", {})
 
 
-def test_job_alert_parsers_for_restricted_boards() -> None:
+def test_job_alert_parsers_text_html_and_salary() -> None:
     assert detect_alert_provider(sender="jobalerts-noreply@linkedin.com") == "linkedin"
     assert detect_alert_provider(body="https://www.xing.com/jobs/berlin-python-123") == "xing"
     assert (
@@ -163,6 +198,10 @@ def test_job_alert_parsers_for_restricted_boards() -> None:
     assert detect_alert_provider(body="https://de.indeed.com/viewjob?jk=abc123&utm_source=x") == (
         "indeed"
     )
+    assert detect_alert_provider(body="https://www.glassdoor.de/job-listing/java-123.htm") == (
+        "glassdoor"
+    )
+    assert detect_alert_provider(body="https://www.welcometothejungle.com/en/jobs/dev") == "wttj"
 
     clean_li = canonicalize_alert_url(
         "https://www.linkedin.com/comm/jobs/view/4012345678/?trk=eml&utm_source=mail",
@@ -179,6 +218,7 @@ def test_job_alert_parsers_for_restricted_boards() -> None:
     alert_body = (
         "Senior Python Backend Engineer\n"
         "Hansa Tech GmbH · Berlin, Germany (Remote)\n"
+        "Salary: €80,000 - €95,000\n"
         "https://www.linkedin.com/comm/jobs/view/4012345678/?trk=eml\n"
         "\n"
         "Manage your alert preferences:\n"
@@ -196,6 +236,20 @@ def test_job_alert_parsers_for_restricted_boards() -> None:
     assert jobs[0].company == "Hansa Tech GmbH"
     assert jobs[0].country == "DE"
     assert jobs[0].work_model == "remote"
+    assert jobs[0].salary_min == 80000
+    assert jobs[0].salary_max == 95000
+    assert jobs[0].salary_currency == "EUR"
+
+    # HTML email alert support
+    html_alert = (
+        "<div><p>Java Spring Boot Engineer - RhineBank AG - Frankfurt, Germany</p>"
+        '<a href="https://www.stepstone.de/stellenangebote--Java-12345.html?utm_source=a">'
+        "View job</a></div>"
+    )
+    html_parsed = parse_job_alert(subject="StepStone Alert", body=html_alert)
+    assert html_parsed["provider"] == "stepstone"
+    assert len(html_parsed["jobs"]) == 1
+    assert html_parsed["jobs"][0].country == "DE"
 
 
 def test_import_job_alerts_endpoint(tmp_path: Path) -> None:

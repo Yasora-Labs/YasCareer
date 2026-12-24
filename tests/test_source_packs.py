@@ -22,7 +22,7 @@ from yascareer.adapters import (
 )
 from yascareer.app import create_app
 from yascareer.db import db_session
-from yascareer.presets import PRESETS, list_packs, set_presets_enabled
+from yascareer.presets import PACKS, PRESETS, list_packs, set_presets_enabled
 from yascareer.regional_adapters import (
     parse_bundesagentur_payload,
     parse_feed,
@@ -73,7 +73,6 @@ def test_bundesagentur_parser_normalizes_fields() -> None:
     assert first.work_model == "hybrid"  # Homeoffice filter = home office possible
     assert first.canonical_url == "https://www.arbeitsagentur.de/jobsuche/jobdetail/10001-ABC123-S"
     assert first.posted_at == "2026-12-20"
-    # without the Homeoffice filter nothing claims remote work
     plain = parse_bundesagentur_payload(json.loads(fx("bundesagentur.json")), {})
     assert plain[1].work_model == "unknown"
 
@@ -240,7 +239,7 @@ async def test_lever_and_greenhouse_fetch_use_documented_endpoints() -> None:
         "https://boards-api.greenhouse.io/v1/boards/acme/jobs?content=true",
     ]
     assert len(lever) == 2 and len(gh) == 2
-    assert gh[0].company == "Acme"  # real company name from the payload, not the board token
+    assert gh[0].company == "Acme"
     assert gh[0].canonical_url == "https://boards.greenhouse.io/acme/jobs/4001"
     assert gh[0].description == "Remote role. English."
     assert gh[0].posted_at == "2026-12-01T09:00:00-05:00"
@@ -281,7 +280,7 @@ async def test_jsonld_source_respects_robots_and_uses_page_adapter() -> None:
         robots["body"] = "User-agent: *\nDisallow: /careers\n"
         with pytest.raises(BlockedSourceError, match="robots.txt"):
             await fetch_source_jobs("jsonld", cfg, client=c, page_adapter=page)
-        assert len(page.fetched) == 1  # the page itself is never requested when disallowed
+        assert len(page.fetched) == 1
     assert requested == ["/robots.txt", "/robots.txt"]
 
 
@@ -373,8 +372,8 @@ async def test_per_domain_rate_limiter_spaces_same_host_only() -> None:
 
     limiter = DomainRateLimiter(clock=lambda: now["t"], sleep=fake_sleep)
     await limiter.wait("a.example", 2.0)
-    await limiter.wait("b.example", 2.0)  # different host: no delay
-    await limiter.wait("a.example", 2.0)  # same host: waits the full interval
+    await limiter.wait("b.example", 2.0)
+    await limiter.wait("a.example", 2.0)
     assert slept == [2.0]
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -410,18 +409,17 @@ async def test_validate_source_reports_429_and_bad_config() -> None:
 def test_presets_install_toggle_and_match_existing_sources(tmp_path: Path) -> None:
     with db_session(tmp_path / "p.db") as conn:
         packs = {p["key"]: p for p in list_packs(conn)}
-        assert set(packs) == {"germany", "uk", "us", "netherlands", "france", "global_remote"}
+        assert set(packs) == set(PACKS)
         germany = {x["key"]: x for x in packs["germany"]["presets"]}
-        # the seeded Arbeitnow source already represents its preset
         assert germany["de_arbeitnow"]["installed"] and germany["de_arbeitnow"]["enabled"]
         assert not germany["de_bundesagentur_homeoffice"]["installed"]
 
         ids = set_presets_enabled(conn, pack="global_remote", enabled=True)
         assert len(ids) == len([p for p in PRESETS if p.pack == "global_remote"])
-        assert set_presets_enabled(conn, pack="global_remote", enabled=True) == ids  # idempotent
+        assert set_presets_enabled(conn, pack="global_remote", enabled=True) == ids
         row = conn.execute("SELECT * FROM sources WHERE id = ?", (ids[0],)).fetchone()
         assert json.loads(row["config_json"])["preset_key"] in {p.key for p in PRESETS}
-        resolve_source_url(row["adapter_type"], json.loads(row["config_json"]))  # policy-valid
+        resolve_source_url(row["adapter_type"], json.loads(row["config_json"]))
 
         set_presets_enabled(conn, key="global_wwr_all", enabled=False)
         flat = {x["key"]: x for p in list_packs(conn) for x in p["presets"]}
@@ -451,14 +449,7 @@ def test_preset_api_and_sync_endpoint_surfaces_errors(tmp_path: Path) -> None:
     with TestClient(create_app(tmp_path / "api.db")) as client:
         client.app.state.source_http_client = _client(handler)
         listing = client.get("/api/sources/presets").json()
-        assert {p["key"] for p in listing["packs"]} == {
-            "germany",
-            "uk",
-            "us",
-            "netherlands",
-            "france",
-            "global_remote",
-        }
+        assert {p["key"] for p in listing["packs"]} == set(PACKS)
 
         res = client.post(
             "/api/sources/presets/toggle", json={"pack": "global_remote", "enabled": True}
@@ -540,5 +531,4 @@ async def test_sync_source_stores_validators_and_keeps_jobs_alive_on_304(tmp_pat
             conn.commit()
             second = await sync_source(conn, row, client=c)
         assert second["not_modified"] is True and second["fetched"] == 0
-        # 304 proved the jobs are still listed: they were touched, not aged out
         assert {j["posting_status"] for j in search_jobs(conn, status="")} == {"active"}
