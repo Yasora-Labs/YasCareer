@@ -1,8 +1,9 @@
-const CACHE_NAME = "yascareer-shell-v19";
+const CACHE_NAME = "yascareer-shell-v20";
 const SHELL_ASSETS = [
   "/",
   "/manifest.webmanifest",
   "/static/styles.css",
+  "/static/cv-print.css",
   "/static/yds/tokens.css",
   "/static/yds/fonts.css",
   "/static/yds/base.css",

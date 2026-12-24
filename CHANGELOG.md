@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.0
+
+- **Visual CV Studio & Matching Visual A4 Cover Letters:** Persistent `cv_design` in SQLite (included in JSON backup/restore) with local photo upload and browser webcam capture, 1-column/2-column layouts, 5 accent themes, typography (`sans`, `serif`, `humanist`) and density (`comfortable`, `compact`, `spacious`) presets, section reordering, Main/Sidebar placement, curated SVG section icons, live A4 preview, and standalone print-ready Visual A4 HTML exports for both CVs and Cover Letters alongside single-column ATS PDF/DOCX/Markdown exports.
+- **Local Analytics & Conversion Funnel:** New `GET /api/analytics` endpoint and **Applications** dashboard showing pipeline conversion (`Discovered` → `Shortlisted` → `Applied` → `Confirmed Sent` → `Interviewing` → `Offers`), source and country response rates, and top missing skills across active roles.
+- **Precision Matching & Feedback Loop:** CEFR language level extraction (A1–C2), years-of-experience parsing, FX-normalized salary comparison (EUR/CHF/USD/GBP), exact skill-match percentages, and Dismiss / Block-company controls with unblock management in Settings.
+- **Scheduled Autopilot, `.eml` Watcher & Notification Center:** Configurable background Autopilot cycles that sync enabled sources, ingest `.eml` job alerts from a local folder, score jobs, run Auto-Apply batch preparation, and post local notifications + a Daily Digest.
+- **Bilingual EN/DE Tailoring, ATS PDF Export & Interview Prep:** Automatic English/German tailored CV and cover letter packs, pure-Python ATS PDF export, AI grounding diff verification to flag unverified skills, and role+company **Prepare for interview** briefs.
+- **Expanded Germany (DE), Switzerland (CH), Austria (AT) & Global Sources:** Added Jobicy, Himalayas, RemoteOK, The Muse, SwissDevJobs/GermanTechJobs RSS packs, exact `opened_at` job timestamps, newest-first sorting, and Assisted **Auto-Apply Mode** with explicit `CONFIRM SEND` batch confirmation.
+- **PWA Cache Refresh:** Bumped service worker cache to `yascareer-shell-v20` and added `/static/cv-print.css` to cached shell assets.
+
 ## 0.1.2
 
 - New Yasora Labs icon on every platform and installer; larger header mark and a soft background mark.
