@@ -67,8 +67,8 @@ def test_country_pack_and_auto_stack_endpoint(tmp_path: Path) -> None:
             json={"country": "DE", "include_global": True, "auto_stack": True},
         )
         assert auto_de.status_code == 200
-        auto_data = auto_de.json()
-        assert any(s["name"] == "Bundesagentur: Java (Auto stack)" for s in auto_data["stack_sources"])
+        de_names = [s["name"] for s in auto_de.json()["stack_sources"]]
+        assert "Bundesagentur: Java (Auto stack)" in de_names
 
         # Auto-configure for Canada creates a Remotive stack feed
         auto_ca = client.post(
@@ -76,8 +76,8 @@ def test_country_pack_and_auto_stack_endpoint(tmp_path: Path) -> None:
             json={"country": "CA", "include_global": False, "auto_stack": True},
         )
         assert auto_ca.status_code == 200
-        ca_data = auto_ca.json()
-        assert any(s["name"] == "Remotive: Java (Auto stack)" for s in ca_data["stack_sources"])
+        ca_names = [s["name"] for s in auto_ca.json()["stack_sources"]]
+        assert "Remotive: Java (Auto stack)" in ca_names
 
 
 def test_new_ats_and_api_key_adapters() -> None:

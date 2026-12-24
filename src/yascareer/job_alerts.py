@@ -184,7 +184,15 @@ def _parse_salary_num(token: str) -> int | None:
 
 
 def _extract_salary(text: str) -> tuple[int | None, int | None, str | None]:
-    currency_map = {"€": "EUR", "eur": "EUR", "$": "USD", "usd": "USD", "£": "GBP", "gbp": "GBP", "chf": "CHF"}
+    currency_map = {
+        "€": "EUR",
+        "eur": "EUR",
+        "$": "USD",
+        "usd": "USD",
+        "£": "GBP",
+        "gbp": "GBP",
+        "chf": "CHF",
+    }
     m = _SALARY_RE.search(text)
     if not m:
         return None, None, None
