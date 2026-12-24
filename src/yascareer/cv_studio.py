@@ -1,4 +1,4 @@
-"""Visual CV Studio: persistent design config, photo handling, SVG icons, and A4 HTML render."""
+"""Visual CV Studio: design config, photo handling, SVG icons, and A4 CV/Letter HTML render."""
 
 from __future__ import annotations
 
@@ -6,6 +6,7 @@ import base64
 import html
 import json
 import sqlite3
+from datetime import datetime, timezone
 from typing import Any
 
 from yascareer.db import utc_now
@@ -19,6 +20,8 @@ ALLOWED_LAYOUTS = ("two_column", "one_column")
 ALLOWED_ACCENTS = ("navy", "emerald", "burgundy", "slate", "lilac")
 ALLOWED_LANGUAGES = ("auto", "en", "de")
 ALLOWED_PHOTO_SHAPES = ("circle", "rounded", "square")
+ALLOWED_FONTS = ("sans", "serif", "humanist")
+ALLOWED_DENSITIES = ("comfortable", "compact", "spacious")
 ALL_SECTIONS = (
     "summary",
     "experience",
@@ -98,6 +101,8 @@ ICON_SVGS: dict[str, str] = {
 DEFAULT_CV_DESIGN: dict[str, Any] = {
     "layout": "two_column",
     "accent_theme": "navy",
+    "font_family": "sans",
+    "density": "comfortable",
     "language": "auto",
     "show_photo": True,
     "photo_shape": "circle",
@@ -126,6 +131,8 @@ _LABELS_BY_LANG: dict[str, dict[str, str]] = {
         "education": "Education",
         "certifications": "Certifications",
         "languages": "Languages",
+        "cover_letter": "Cover Letter",
+        "subject_prefix": "Application for",
     },
     "de": {
         "contact": "Kontakt",
@@ -136,6 +143,8 @@ _LABELS_BY_LANG: dict[str, dict[str, str]] = {
         "education": "Ausbildung",
         "certifications": "Zertifikate",
         "languages": "Sprachen",
+        "cover_letter": "Anschreiben",
+        "subject_prefix": "Bewerbung als",
     },
 }
 
@@ -185,6 +194,8 @@ def get_cv_design(conn: sqlite3.Connection) -> dict[str, Any]:
                 for key in (
                     "layout",
                     "accent_theme",
+                    "font_family",
+                    "density",
                     "language",
                     "show_photo",
                     "photo_shape",
@@ -226,6 +237,16 @@ def update_cv_design(conn: sqlite3.Connection, updates: dict[str, Any]) -> dict[
         if val not in ALLOWED_ACCENTS:
             raise ValueError(f"accent_theme must be one of {ALLOWED_ACCENTS}")
         cfg["accent_theme"] = val
+    if "font_family" in updates and updates["font_family"] is not None:
+        val = str(updates["font_family"]).strip()
+        if val not in ALLOWED_FONTS:
+            raise ValueError(f"font_family must be one of {ALLOWED_FONTS}")
+        cfg["font_family"] = val
+    if "density" in updates and updates["density"] is not None:
+        val = str(updates["density"]).strip()
+        if val not in ALLOWED_DENSITIES:
+            raise ValueError(f"density must be one of {ALLOWED_DENSITIES}")
+        cfg["density"] = val
     if "language" in updates and updates["language"] is not None:
         val = str(updates["language"]).strip().lower()
         if val not in ALLOWED_LANGUAGES:
@@ -298,6 +319,8 @@ def get_cv_studio_metadata(conn: sqlite3.Connection) -> dict[str, Any]:
         "design": get_cv_design(conn),
         "layouts": list(ALLOWED_LAYOUTS),
         "accent_themes": list(ALLOWED_ACCENTS),
+        "font_families": list(ALLOWED_FONTS),
+        "densities": list(ALLOWED_DENSITIES),
         "languages": list(ALLOWED_LANGUAGES),
         "photo_shapes": list(ALLOWED_PHOTO_SHAPES),
         "all_sections": list(ALL_SECTIONS),
@@ -348,6 +371,18 @@ def _render_section_block(
     )
 
 
+def _resolve_style_classes(design: dict[str, Any]) -> tuple[str, str, str, str]:
+    layout = design.get("layout") if design.get("layout") in ALLOWED_LAYOUTS else "two_column"
+    accent = (
+        design.get("accent_theme") if design.get("accent_theme") in ALLOWED_ACCENTS else "navy"
+    )
+    font = design.get("font_family") if design.get("font_family") in ALLOWED_FONTS else "sans"
+    density = (
+        design.get("density") if design.get("density") in ALLOWED_DENSITIES else "comfortable"
+    )
+    return layout, accent, font, density
+
+
 def render_visual_cv_html(
     sections: dict[str, Any],
     design: dict[str, Any],
@@ -355,10 +390,7 @@ def render_visual_cv_html(
     title: str = "Curriculum Vitae",
 ) -> str:
     """Render a standalone, CSP-compliant, print-ready A4 Visual CV HTML page."""
-    layout = design.get("layout") if design.get("layout") in ALLOWED_LAYOUTS else "two_column"
-    accent = (
-        design.get("accent_theme") if design.get("accent_theme") in ALLOWED_ACCENTS else "navy"
-    )
+    layout, accent, font, density = _resolve_style_classes(design)
     pref_lang = str(design.get("language") or "auto").lower()
     doc_lang = (
         pref_lang
@@ -432,6 +464,10 @@ def render_visual_cv_html(
                 single_parts.append(block)
         body_html = f'<div class="cv-single">{"".join(single_parts)}</div>'
 
+    sheet_classes = (
+        f"cv-sheet cv-layout-{html.escape(layout)} cv-accent-{html.escape(accent)} "
+        f"cv-font-{html.escape(font)} cv-density-{html.escape(density)}"
+    )
     return (
         "<!doctype html>\n"
         f'<html lang="{html.escape(doc_lang)}">\n'
@@ -442,8 +478,7 @@ def render_visual_cv_html(
         '  <link rel="stylesheet" href="/static/cv-print.css" />\n'
         "</head>\n"
         '<body class="cv-print-body">\n'
-        f'  <article class="cv-sheet cv-layout-{html.escape(layout)} '
-        f'cv-accent-{html.escape(accent)}">\n'
+        f'  <article class="{sheet_classes}">\n'
         '    <header class="cv-header">\n'
         f"      {photo_html}\n"
         '      <div class="cv-identity">\n'
@@ -452,6 +487,122 @@ def render_visual_cv_html(
         + "      </div>\n"
         "    </header>\n"
         f"    {body_html}\n"
+        "  </article>\n"
+        "</body>\n"
+        "</html>\n"
+    )
+
+
+def _format_letter_body_html(text: str) -> str:
+    """Convert plain-text cover letter paragraphs and '- ' bullets into safe HTML."""
+    blocks = [b.strip() for b in text.replace("\r\n", "\n").split("\n\n") if b.strip()]
+    parts: list[str] = []
+    for block in blocks:
+        lines = [ln.strip() for ln in block.split("\n") if ln.strip()]
+        bullets = [ln[2:].strip() for ln in lines if ln.startswith(("- ", "• "))]
+        if bullets and len(bullets) == len(lines):
+            lis = "".join(f"<li>{html.escape(b)}</li>" for b in bullets)
+            parts.append(f'<ul class="cv-list">{lis}</ul>')
+        elif bullets:
+            lead = [ln for ln in lines if not ln.startswith(("- ", "• "))]
+            if lead:
+                parts.append(f"<p>{'<br />'.join(html.escape(ln) for ln in lead)}</p>")
+            lis = "".join(f"<li>{html.escape(b)}</li>" for b in bullets)
+            parts.append(f'<ul class="cv-list">{lis}</ul>')
+        else:
+            parts.append(f"<p>{'<br />'.join(html.escape(ln) for ln in lines)}</p>")
+    return "\n".join(parts)
+
+
+def render_visual_cover_letter_html(
+    sections: dict[str, Any],
+    design: dict[str, Any],
+    *,
+    cover_letter_text: str,
+    company: str = "",
+    role_title: str = "",
+    language: str | None = None,
+) -> str:
+    """Render a matching A4 Visual Cover Letter sharing the CV Studio header & theme."""
+    _, accent, font, density = _resolve_style_classes(design)
+    pref_lang = str(design.get("language") or "auto").lower()
+    if language and language.lower() in ("en", "de"):
+        doc_lang = language.lower()
+    elif pref_lang in ("en", "de"):
+        doc_lang = pref_lang
+    else:
+        low = cover_letter_text.lower()
+        doc_lang = "de" if ("sehr geehrte" in low or "mit freundlichen" in low) else "en"
+    labels = _LABELS_BY_LANG.get(doc_lang, _LABELS_BY_LANG["en"])
+
+    name = str(sections.get("display_name") or "Candidate").strip()
+    headline = str(sections.get("headline") or "").strip()
+    contact = [
+        str(c).strip()
+        for c in (sections.get("contact") or [])
+        if str(c).strip() and str(c).strip() not in (name, headline)
+    ]
+
+    photo_url = str(design.get("photo_data_url") or "").strip()
+    show_photo = bool(design.get("show_photo")) and bool(photo_url)
+    shape = (
+        design.get("photo_shape")
+        if design.get("photo_shape") in ALLOWED_PHOTO_SHAPES
+        else "circle"
+    )
+    photo_html = ""
+    if show_photo:
+        photo_html = (
+            f'<div class="cv-photo-wrap">'
+            f'<img class="cv-photo cv-photo-{html.escape(shape)}" '
+            f'src="{html.escape(photo_url, quote=True)}" alt="{html.escape(name)}" />'
+            f"</div>"
+        )
+
+    contact_bar = ""
+    if contact:
+        joined = " · ".join(html.escape(c) for c in contact)
+        contact_bar = f'<p class="cv-letter-contact-bar">{joined}</p>'
+
+    today = datetime.now(timezone.utc).strftime("%d.%m.%Y" if doc_lang == "de" else "%Y-%m-%d")
+    subject = ""
+    if role_title:
+        subject = f"{labels['subject_prefix']} {role_title}"
+        if company:
+            subject += f" — {company}"
+    elif company:
+        subject = f"{labels['cover_letter']} — {company}"
+
+    body_html = _format_letter_body_html(cover_letter_text or "")
+    sheet_classes = (
+        f"cv-sheet cv-letter-sheet cv-accent-{html.escape(accent)} "
+        f"cv-font-{html.escape(font)} cv-density-{html.escape(density)}"
+    )
+    return (
+        "<!doctype html>\n"
+        f'<html lang="{html.escape(doc_lang)}">\n'
+        "<head>\n"
+        '  <meta charset="utf-8" />\n'
+        '  <meta name="viewport" content="width=device-width, initial-scale=1" />\n'
+        f"  <title>{html.escape(name)} — {html.escape(labels['cover_letter'])}</title>\n"
+        '  <link rel="stylesheet" href="/static/cv-print.css" />\n'
+        "</head>\n"
+        '<body class="cv-print-body">\n'
+        f'  <article class="{sheet_classes}">\n'
+        '    <header class="cv-header">\n'
+        f"      {photo_html}\n"
+        '      <div class="cv-identity">\n'
+        f"        <h1>{html.escape(name)}</h1>\n"
+        + (f'        <p class="cv-headline">{html.escape(headline)}</p>\n' if headline else "")
+        + (f"        {contact_bar}\n" if contact_bar else "")
+        + "      </div>\n"
+        "    </header>\n"
+        '    <div class="cv-letter-meta">\n'
+        f'      <div class="cv-letter-recipient">{html.escape(company)}</div>\n'
+        f'      <div class="cv-letter-date">{html.escape(today)}</div>\n'
+        "    </div>\n"
+        + (f'    <h2 class="cv-letter-subject">{html.escape(subject)}</h2>\n' if subject else "")
+        + f'    <div class="cv-letter-body">\n{body_html}\n    </div>\n'
         "  </article>\n"
         "</body>\n"
         "</html>\n"

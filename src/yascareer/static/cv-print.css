@@ -1,4 +1,4 @@
-/* Standalone A4 Print & Visual CV stylesheet (CSP-compliant, zero external fonts). */
+/* Standalone A4 Print & Visual CV / Cover Letter stylesheet (CSP-compliant, system fonts). */
 @page {
   size: A4;
   margin: 12mm;
@@ -26,13 +26,52 @@
   --cv-ink: #161b22;
   --cv-muted: #4b5563;
   --cv-line: #d8dee6;
+  --cv-gap: 14px;
+  --cv-text-size: 13px;
+  --cv-line-height: 1.5;
   width: 210mm;
   min-height: 297mm;
   margin: 0 auto;
   background: #ffffff;
   color: var(--cv-ink);
   padding: 18mm 16mm;
+  font-size: var(--cv-text-size);
+  line-height: var(--cv-line-height);
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.14);
+}
+
+/* Typography presets */
+.cv-font-sans {
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+}
+
+.cv-font-serif {
+  font-family: Georgia, "Times New Roman", "Liberation Serif", serif;
+}
+
+.cv-font-humanist {
+  font-family: "Gill Sans", "Trebuchet MS", Optima, Candara, "Segoe UI", sans-serif;
+}
+
+/* Density presets */
+.cv-density-compact {
+  --cv-gap: 9px;
+  --cv-text-size: 12px;
+  --cv-line-height: 1.38;
+  padding: 13mm 13mm;
+}
+
+.cv-density-comfortable {
+  --cv-gap: 14px;
+  --cv-text-size: 13px;
+  --cv-line-height: 1.5;
+}
+
+.cv-density-spacious {
+  --cv-gap: 20px;
+  --cv-text-size: 13.5px;
+  --cv-line-height: 1.62;
+  padding: 20mm 18mm;
 }
 
 .cv-accent-navy {
@@ -66,7 +105,7 @@
   gap: 18px;
   padding-bottom: 14px;
   border-bottom: 2px solid var(--cv-accent);
-  margin-bottom: 16px;
+  margin-bottom: var(--cv-gap);
 }
 
 .cv-photo-wrap {
@@ -108,6 +147,12 @@
   font-weight: 500;
 }
 
+.cv-letter-contact-bar {
+  margin: 6px 0 0;
+  font-size: 12px;
+  color: var(--cv-muted);
+}
+
 .cv-columns {
   display: grid;
   grid-template-columns: 62mm minmax(0, 1fr);
@@ -121,14 +166,14 @@
   border-radius: 8px;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: var(--cv-gap);
 }
 
 .cv-main,
 .cv-single {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: var(--cv-gap);
 }
 
 .cv-block h2 {
@@ -183,6 +228,38 @@
   background: #ffffff;
   color: var(--cv-ink);
   font-size: 11px;
+}
+
+/* Visual Cover Letter */
+.cv-letter-meta {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  margin-bottom: 14px;
+  font-size: 12.5px;
+  color: var(--cv-muted);
+}
+
+.cv-letter-recipient {
+  font-weight: 600;
+  color: var(--cv-ink);
+}
+
+.cv-letter-subject {
+  margin: 0 0 14px;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--cv-accent);
+}
+
+.cv-letter-body {
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+
+.cv-letter-body p {
+  margin: 0;
 }
 
 @media print {
