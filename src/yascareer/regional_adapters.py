@@ -565,14 +565,22 @@ def parse_himalayas_payload(
         title = unescape(str(item.get("title") or "Untitled")).strip()
         company = unescape(str(item.get("companyName") or "Unknown")).strip()
         loc_list = item.get("locationRestrictions") or []
-        location = (
-            ", ".join(str(x).strip() for x in loc_list if str(x).strip())
-            if isinstance(loc_list, list) and loc_list
-            else "Worldwide"
-        )
-        inferred = _infer_country(location) or "GLOBAL"
-        if country_filter and inferred not in (country_filter, "GLOBAL", "EU"):
-            continue
+        clean_locs = [str(x).strip() for x in loc_list if str(x).strip()] if isinstance(
+            loc_list, list
+        ) else []
+        location = ", ".join(clean_locs) if clean_locs else "Worldwide"
+        inferred_codes = [_infer_country(loc) for loc in clean_locs if _infer_country(loc)]
+        if not inferred_codes:
+            inferred_codes = [_infer_country(location) or "GLOBAL"]
+        if country_filter:
+            if country_filter in inferred_codes:
+                country = country_filter
+            elif any(code in ("GLOBAL", "EU") for code in inferred_codes):
+                country = inferred_codes[0]
+            else:
+                continue
+        else:
+            country = inferred_codes[0]
         desc = _strip_html(unescape(str(item.get("description") or item.get("excerpt") or "")))
         cats = [
             str(c).strip().lower()
@@ -594,7 +602,7 @@ def parse_himalayas_payload(
                 description=desc,
                 work_model="remote",
                 posted_at=item.get("pubDate"),
-                country=inferred,
+                country=country,
                 requirements=cats,
                 salary=(sal_min, sal_max, currency if (sal_min or sal_max) else None),
             )
