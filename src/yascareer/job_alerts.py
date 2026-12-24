@@ -223,6 +223,13 @@ def _normalize_html_body(body: str) -> str:
     return unescape(text)
 
 
+def _is_salary_only_line(line: str) -> bool:
+    if re.match(r"^(?:salary|gehalt|compensation|vergütung)\b", line, re.I):
+        return True
+    sal_min, _, cur = _extract_salary(line)
+    return sal_min is not None and cur is not None and len(line) <= 60
+
+
 def _extract_meta_from_context(
     context_lines: list[str], fallback_title: str
 ) -> tuple[str, str, str]:
@@ -236,6 +243,7 @@ def _extract_meta_from_context(
         ln
         for ln in cleaned
         if not re.match(r"^(view job|apply now|see all jobs|jetzt bewerben|zum job)\b", ln, re.I)
+        and not _is_salary_only_line(ln)
     ]
     if not cleaned:
         return fallback_title, "Unknown", ""
