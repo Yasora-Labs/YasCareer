@@ -30,11 +30,21 @@ from yascareer.applications import (
     get_application,
     import_manual_email,
     list_applications,
+    prepare_application_pack,
     submit_application_with_confirmation,
     update_application,
 )
 from yascareer.ats_detect import DetectionError, detect_ats_source
 from yascareer.ats_optimizer import audit_cv_for_job
+from yascareer.auto_apply import (
+    confirm_auto_apply_run,
+    get_auto_apply_config,
+    get_auto_apply_run,
+    list_auto_apply_runs,
+    preview_auto_apply,
+    run_auto_apply,
+    update_auto_apply_config,
+)
 from yascareer.backup import (
     create_sqlite_backup_file,
     export_applications_csv,
@@ -71,6 +81,9 @@ from yascareer.models import (
     ApplicationCreate,
     ApplicationSubmitRequest,
     ApplicationUpdate,
+    AutoApplyConfigUpdate,
+    AutoApplyConfirmRequest,
+    AutoApplyRunRequest,
     CountryPackApply,
     CVRevisionUpdate,
     CVSectionsUpdate,
@@ -79,6 +92,7 @@ from yascareer.models import (
     InterviewCreate,
     InterviewUpdate,
     JobAlertImportRequest,
+    PreparePackRequest,
     PresetToggle,
     ProfileUpdate,
     RatingIn,
@@ -643,6 +657,22 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         )
         return revision
 
+    @app.post("/api/jobs/{job_id}/prepare-pack")
+    def api_prepare_application_pack(
+        job_id: int, payload: PreparePackRequest | None = None
+    ) -> dict[str, Any]:
+        try:
+            return prepare_application_pack(
+                app.state.db,
+                job_id,
+                notes=payload.notes if payload else "",
+                stage=payload.stage if payload else "ready_for_review",
+            )
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
     @app.get("/api/cv/revisions")
     def api_list_cv_revisions(
         job_id: int | None = Query(default=None),
@@ -705,6 +735,55 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             media_type="text/markdown; charset=utf-8",
             headers={"Content-Disposition": f'attachment; filename="{filename}"'},
         )
+
+    @app.get("/api/auto-apply/config")
+    def api_get_auto_apply_config() -> dict[str, Any]:
+        return get_auto_apply_config(app.state.db)
+
+    @app.put("/api/auto-apply/config")
+    def api_update_auto_apply_config(payload: AutoApplyConfigUpdate) -> dict[str, Any]:
+        try:
+            return update_auto_apply_config(app.state.db, payload.model_dump(exclude_none=True))
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.post("/api/auto-apply/preview")
+    def api_preview_auto_apply(payload: AutoApplyRunRequest | None = None) -> dict[str, Any]:
+        override = payload.model_dump(exclude_none=True) if payload else None
+        return preview_auto_apply(app.state.db, config_override=override)
+
+    @app.post("/api/auto-apply/run")
+    def api_run_auto_apply(payload: AutoApplyRunRequest | None = None) -> dict[str, Any]:
+        override = payload.model_dump(exclude_none=True) if payload else None
+        return run_auto_apply(app.state.db, config_override=override)
+
+    @app.get("/api/auto-apply/runs")
+    def api_list_auto_apply_runs(limit: int = Query(default=25, ge=1, le=100)) -> list[dict[str, Any]]:
+        return list_auto_apply_runs(app.state.db, limit=limit)
+
+    @app.get("/api/auto-apply/runs/{run_id}")
+    def api_get_auto_apply_run(run_id: int) -> dict[str, Any]:
+        try:
+            return get_auto_apply_run(app.state.db, run_id)
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    @app.post("/api/auto-apply/runs/{run_id}/confirm")
+    def api_confirm_auto_apply_run(
+        run_id: int, payload: AutoApplyConfirmRequest
+    ) -> dict[str, Any]:
+        try:
+            return confirm_auto_apply_run(
+                app.state.db,
+                run_id,
+                confirmed_by_user=payload.confirmed_by_user,
+                confirmation_phrase=payload.confirmation_phrase,
+                item_ids=payload.item_ids,
+            )
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except ConfirmationRequiredError as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
 
     @app.get("/api/search-profiles")
     def api_list_search_profiles() -> list[dict[str, Any]]:
@@ -974,6 +1053,7 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         include_duplicates: bool = False,
         saved_only: bool = False,
         shortlisted_only: bool = False,
+        sort: str = Query(default="score"),
         limit: int = Query(default=50, ge=1, le=200),
         offset: int = Query(default=0, ge=0),
     ) -> list[dict[str, Any]]:
@@ -986,6 +1066,7 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             include_duplicates=include_duplicates,
             saved_only=saved_only,
             shortlisted_only=shortlisted_only,
+            sort=sort,
             limit=limit,
             offset=offset,
         )
@@ -1189,6 +1270,28 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             return export_application_markdown(app.state.db, app_id)
         except KeyError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    @app.get("/api/applications/{app_id}/export.docx")
+    def api_export_application_docx(app_id: int) -> Response:
+        try:
+            app_obj = get_application(app.state.db, app_id)
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        rev_id = app_obj.get("cv_revision_id")
+        if rev_id is not None:
+            rev = get_cv_revision(app.state.db, int(rev_id))
+            sections = rev["sections"]
+        else:
+            sections = _profile_export_sections()
+        docx_bytes = render_ats_docx(
+            sections, title=f"{app_obj['job_title']} - {app_obj['job_company']}"
+        )
+        filename = f"yascareer-application-{app_id}-cv.docx"
+        return Response(
+            content=docx_bytes,
+            media_type=_DOCX_MIME,
+            headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+        )
 
     @app.get("/api/interviews")
     def api_list_interviews() -> list[dict[str, Any]]:

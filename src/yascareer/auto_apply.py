@@ -356,7 +356,8 @@ def confirm_auto_apply_run(
         "SELECT COUNT(*) FROM auto_apply_items WHERE run_id = ? AND status = 'confirmed_sent'",
         (run_id,),
     ).fetchone()[0]
-    next_status = "confirmed" if confirmed_total >= run["prepared_count"] and run["prepared_count"] > 0 else "partially_confirmed"
+    all_confirmed = confirmed_total >= run["prepared_count"] and run["prepared_count"] > 0
+    next_status = "confirmed" if all_confirmed else "partially_confirmed"
     with conn:
         conn.execute(
             "UPDATE auto_apply_runs SET confirmed_count = ?, status = ?, updated_at = ? "
@@ -367,7 +368,9 @@ def confirm_auto_apply_run(
     return {**updated, "receipts": receipts}
 
 
-def _row_to_run(conn: sqlite3.Connection, row: sqlite3.Row, *, include_items: bool) -> dict[str, Any]:
+def _row_to_run(
+    conn: sqlite3.Connection, row: sqlite3.Row, *, include_items: bool
+) -> dict[str, Any]:
     try:
         cfg = json.loads(row["config_json"] or "{}")
     except ValueError:
