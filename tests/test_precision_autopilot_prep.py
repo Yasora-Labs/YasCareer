@@ -258,7 +258,8 @@ def test_api_autopilot_notifications_dismiss_pdf_and_interview_prep(tmp_path: Pa
         assert list_blocked_companies(client.app.state.db) == []
         assert build_daily_digest(client.app.state.db)["new_jobs_count"] >= 1
         assert ingest_eml_directory(client.app.state.db, str(eml_dir))["files_seen"] == 0
-        assert update_autopilot_config(client.app.state.db, {"interval_hours": 8})["interval_hours"] == 8
+        upd_ap = update_autopilot_config(client.app.state.db, {"interval_hours": 8})
+        assert upd_ap["interval_hours"] == 8
         assert dismiss_job(client.app.state.db, alpen_job["id"])["status"] == "dismissed"
         assert unblock_company(client.app.state.db, "AlpenBank AG")["company_norm"] == "alpenbank"
         assert prepare_and_save_interview_prep(client.app.state.db, alpen_job["id"])["id"] >= 2
