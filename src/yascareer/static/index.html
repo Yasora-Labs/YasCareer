@@ -140,6 +140,16 @@
             <button class="btn-secondary" type="submit">Filter</button>
           </form>
 
+          <div id="quickFilters" class="quick-chips" role="group" aria-label="Quick filters">
+            <button class="chip active" data-quick="all" type="button">All</button>
+            <button class="chip" data-quick="DE" type="button">Germany (DE)</button>
+            <button class="chip" data-quick="CH" type="button">Switzerland (CH)</button>
+            <button class="chip" data-quick="AT" type="button">Austria (AT)</button>
+            <button class="chip" data-quick="remote" type="button">Remote only</button>
+            <button class="chip" data-quick="newest" type="button">Newest opened</button>
+            <button class="chip" data-quick="reset" type="button">Reset filters</button>
+          </div>
+
           <div id="jobsStatus" class="status-line" role="status" aria-live="polite"></div>
           <div id="jobsList" class="cards-stack"></div>
         </section>
@@ -392,7 +402,14 @@
           </form>
 
           <div class="panel glass-surface">
-            <h2>Configured sources</h2>
+            <div class="job-header">
+              <div>
+                <h2>Configured sources</h2>
+              </div>
+              <div class="job-actions">
+                <button id="syncAllBtn" class="btn-secondary" type="button">Sync all enabled</button>
+              </div>
+            </div>
             <div id="sourcesStatus" class="status-line" aria-live="polite"></div>
             <div id="sourcesList" class="cards-stack"></div>
           </div>
@@ -414,7 +431,7 @@
               </div>
             </div>
             <form id="autoApplyConfigForm">
-              <div class="row-fields">
+              <div class="row-fields-3">
                 <label class="field">
                   <span>Min overall match (%)</span>
                   <input id="aaMinScore" type="number" min="0" max="100" step="1" value="70" />
@@ -428,7 +445,7 @@
                   <input id="aaMaxPerRun" type="number" min="1" max="50" step="1" value="10" />
                 </label>
               </div>
-              <div class="row-fields">
+              <div class="row-fields-3">
                 <label class="checkbox-label">
                   <input id="aaReqWorkModel" type="checkbox" checked />
                   <span>Require work-model match</span>
