@@ -56,7 +56,9 @@ def test_visual_cv_html_rendering_and_xss_safety() -> None:
     assert "Kenntnisse" in doc
     assert "/static/cv-print.css" in doc
 
-    single_doc = render_visual_cv_html(sections, {**design, "layout": "one_column", "language": "en"})
+    single_doc = render_visual_cv_html(
+        sections, {**design, "layout": "one_column", "language": "en"}
+    )
     assert "cv-layout-one_column" in single_doc
     assert "Experience" in single_doc
     assert "cv-single" in single_doc
@@ -105,7 +107,15 @@ def test_cv_studio_api_photo_design_exports_and_backup(tmp_path: Path) -> None:
         assert meta["all_sections"] == list(ALL_SECTIONS)
 
         # Update layout, accent, order, sidebar placement, and icons
-        reordered = ["experience", "summary", "skills", "projects", "education", "certifications", "languages"]
+        reordered = [
+            "experience",
+            "summary",
+            "skills",
+            "projects",
+            "education",
+            "certifications",
+            "languages",
+        ]
         upd = client.put(
             "/api/cv-studio/design",
             json={
@@ -126,10 +136,10 @@ def test_cv_studio_api_photo_design_exports_and_backup(tmp_path: Path) -> None:
 
         # Invalid design values are rejected
         assert client.put("/api/cv-studio/design", json={"layout": "three_col"}).status_code == 400
-        assert (
-            client.put("/api/cv-studio/design", json={"section_icons": {"skills": "evil"}}).status_code
-            == 400
+        bad_icon = client.put(
+            "/api/cv-studio/design", json={"section_icons": {"skills": "evil"}}
         )
+        assert bad_icon.status_code == 400
 
         # Upload valid PNG photo and reject invalid non-image bytes
         bad_photo = client.post(
@@ -181,4 +191,5 @@ def test_cv_studio_api_photo_design_exports_and_backup(tmp_path: Path) -> None:
         with pytest.raises(ValueError):
             save_cv_photo_bytes(client.app.state.db, b"")
         assert delete_cv_photo(client.app.state.db)["photo_data_url"] == ""
-        assert update_cv_design(client.app.state.db, {"layout": "one_column"})["layout"] == "one_column"
+        upd_one = update_cv_design(client.app.state.db, {"layout": "one_column"})
+        assert upd_one["layout"] == "one_column"
