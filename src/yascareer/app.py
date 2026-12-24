@@ -12,7 +12,13 @@ from typing import Any
 from urllib.parse import urlparse
 
 from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile
-from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response
+from fastapi.responses import (
+    FileResponse,
+    HTMLResponse,
+    JSONResponse,
+    PlainTextResponse,
+    Response,
+)
 from fastapi.staticfiles import StaticFiles
 from starlette.background import BackgroundTask
 
@@ -79,6 +85,15 @@ from yascareer.cv_parser import (
     parse_cv_sections,
     parse_cv_text,
 )
+from yascareer.cv_studio import (
+    MAX_PHOTO_BYTES,
+    delete_cv_photo,
+    get_cv_design,
+    get_cv_studio_metadata,
+    render_visual_cv_html,
+    save_cv_photo_bytes,
+    update_cv_design,
+)
 from yascareer.db import (
     connect,
     get_db_path,
@@ -105,6 +120,7 @@ from yascareer.models import (
     AutoApplyRunRequest,
     AutopilotConfigUpdate,
     CountryPackApply,
+    CVDesignUpdate,
     CVRevisionUpdate,
     CVSectionsUpdate,
     CVTailorRequest,
@@ -652,6 +668,40 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                 profile_updates[key] = changes[key]
         return update_profile(app.state.db, profile_updates, cv_sections=merged)
 
+    @app.get("/api/cv-studio/design")
+    def api_get_cv_design() -> dict[str, Any]:
+        return get_cv_studio_metadata(app.state.db)
+
+    @app.put("/api/cv-studio/design")
+    def api_update_cv_design(payload: CVDesignUpdate) -> dict[str, Any]:
+        try:
+            updated = update_cv_design(app.state.db, payload.model_dump(exclude_none=True))
+            return {"design": updated}
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.post("/api/cv-studio/photo")
+    async def api_upload_cv_photo(file: UploadFile = File(...)) -> dict[str, Any]:
+        content = await file.read(MAX_PHOTO_BYTES + 1)
+        if len(content) > MAX_PHOTO_BYTES:
+            raise HTTPException(status_code=413, detail="Photo file too large (max 2 MB)")
+        try:
+            updated = save_cv_photo_bytes(app.state.db, content)
+            return {"design": updated}
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.delete("/api/cv-studio/photo")
+    def api_delete_cv_photo() -> dict[str, Any]:
+        return {"design": delete_cv_photo(app.state.db)}
+
+    @app.get("/api/profile/export.visual.html", response_class=HTMLResponse)
+    def api_export_profile_visual_html() -> HTMLResponse:
+        sections = _profile_export_sections()
+        design = get_cv_design(app.state.db)
+        doc = render_visual_cv_html(sections, design, title=str(sections["display_name"]))
+        return HTMLResponse(content=doc)
+
     @app.get("/api/profile/export.docx")
     def api_export_profile_docx() -> Response:
         sections = _profile_export_sections()
@@ -857,6 +907,18 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         except KeyError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
         return {"deleted": revision_id}
+
+    @app.get("/api/cv/revisions/{revision_id}/export.visual.html", response_class=HTMLResponse)
+    def api_export_cv_revision_visual_html(revision_id: int) -> HTMLResponse:
+        try:
+            rev = get_cv_revision(app.state.db, revision_id)
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        design = get_cv_design(app.state.db)
+        doc = render_visual_cv_html(
+            rev["sections"], design, title=rev["title"] or "Curriculum Vitae"
+        )
+        return HTMLResponse(content=doc)
 
     @app.get("/api/cv/revisions/{revision_id}/export.docx")
     def api_export_cv_revision_docx(revision_id: int) -> Response:
@@ -1461,6 +1523,26 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             return export_application_markdown(app.state.db, app_id)
         except KeyError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    @app.get("/api/applications/{app_id}/export.visual.html", response_class=HTMLResponse)
+    def api_export_application_visual_html(app_id: int) -> HTMLResponse:
+        try:
+            app_obj = get_application(app.state.db, app_id)
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        rev_id = app_obj.get("cv_revision_id")
+        if rev_id is not None:
+            rev = get_cv_revision(app.state.db, int(rev_id))
+            sections = rev["sections"]
+        else:
+            sections = _profile_export_sections()
+        design = get_cv_design(app.state.db)
+        doc = render_visual_cv_html(
+            sections,
+            design,
+            title=f"{app_obj['job_title']} - {app_obj['job_company']}",
+        )
+        return HTMLResponse(content=doc)
 
     @app.get("/api/applications/{app_id}/export.docx")
     def api_export_application_docx(app_id: int) -> Response:

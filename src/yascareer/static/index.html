@@ -14,6 +14,7 @@
     <link rel="stylesheet" href="/static/yds/fonts.css" />
     <link rel="stylesheet" href="/static/yds/base.css" />
     <link rel="stylesheet" href="/static/yds/products.css" />
+    <link rel="stylesheet" href="/static/cv-print.css" />
     <link rel="stylesheet" href="/static/styles.css" />
   </head>
   <body>
@@ -168,7 +169,7 @@
 
         <!-- Profile & CV view -->
         <section id="view-profile" class="view-panel">
-          <div class="two-col">
+          <div class="two-col no-print">
             <form id="cvUploadForm" class="panel glass-surface">
               <h2>Import local CV</h2>
               <p class="muted">Extracts only skills, detected tech stacks, languages, sections, and ATS layout signals present in your file. Nothing is sent externally.</p>
@@ -238,10 +239,10 @@
             </form>
           </div>
 
-          <div class="two-col">
+          <div class="two-col no-print">
             <form id="cvSectionsForm" class="panel glass-surface">
               <h2>Canonical CV sections (ATS-grounded)</h2>
-              <p class="muted">Edit your structured CV facts. Tailored job CVs reorder and highlight only what is saved here—never fabricating experience.</p>
+              <p class="muted">Single source of truth for both ATS CVs and Visual CV Studio. Tailored job CVs reorder and highlight only what is saved here.</p>
               <label class="field">
                 <span>Summary</span>
                 <textarea id="secSummary" rows="3" placeholder="Concise factual summary"></textarea>
@@ -274,11 +275,99 @@
 
             <div class="panel glass-surface">
               <h2>Saved tailored CV revisions</h2>
-              <p class="muted">Role-specific bilingual (EN/DE) ATS CVs generated from your canonical sections. Export any revision as PDF, DOCX, or Markdown.</p>
+              <p class="muted">Role-specific bilingual (EN/DE) CVs generated from your canonical sections. Export as Visual A4, ATS PDF, DOCX, or Markdown.</p>
               <div id="cvRevisionsStatus" class="status-line" aria-live="polite"></div>
               <div id="cvRevisionsList" class="cards-stack"></div>
             </div>
           </div>
+
+          <section id="cvStudioPanel" class="panel glass-surface">
+            <div class="job-header no-print">
+              <div>
+                <h2>Visual CV Studio (Live A4 Preview)</h2>
+                <p class="muted">Add a photo (upload or webcam), arrange sections across 1 or 2 columns, pick SVG icons, and export either a Visual A4 PDF or a single-column ATS PDF/DOCX.</p>
+              </div>
+              <div class="job-actions">
+                <button id="cvDesignSaveBtn" class="btn-primary" type="button">Save design</button>
+                <button id="cvPrintVisualBtn" class="btn-secondary" type="button">Print / Save Visual PDF</button>
+                <a class="btn-ghost" href="/api/profile/export.visual.html" target="_blank" rel="noopener noreferrer">Open Visual A4</a>
+                <a class="btn-ghost" href="/api/profile/export.pdf" download="yascareer-cv-ats.pdf">ATS PDF</a>
+                <a class="btn-ghost" href="/api/profile/export.docx" download="yascareer-cv-ats.docx">ATS DOCX</a>
+              </div>
+            </div>
+
+            <div class="cv-studio-grid">
+              <div class="cv-studio-controls no-print">
+                <div class="row-fields-3">
+                  <label class="field">
+                    <span>Layout</span>
+                    <select id="cvDesignLayout">
+                      <option value="two_column">2-Column Visual</option>
+                      <option value="one_column">1-Column ATS</option>
+                    </select>
+                  </label>
+                  <label class="field">
+                    <span>Accent theme</span>
+                    <select id="cvDesignAccent">
+                      <option value="navy">Navy</option>
+                      <option value="emerald">Emerald</option>
+                      <option value="burgundy">Burgundy</option>
+                      <option value="slate">Slate</option>
+                      <option value="lilac">Lilac</option>
+                    </select>
+                  </label>
+                  <label class="field">
+                    <span>Headings language</span>
+                    <select id="cvDesignLang">
+                      <option value="auto">Auto</option>
+                      <option value="en">English</option>
+                      <option value="de">Deutsch</option>
+                    </select>
+                  </label>
+                </div>
+
+                <div class="sub-card">
+                  <strong>Profile photo (local only)</strong>
+                  <div class="row-fields">
+                    <label class="field">
+                      <span>Upload image (PNG/JPEG/WebP)</span>
+                      <input id="cvPhotoInput" type="file" accept="image/png,image/jpeg,image/webp" />
+                    </label>
+                    <label class="field">
+                      <span>Photo frame</span>
+                      <select id="cvPhotoShape">
+                        <option value="circle">Circle</option>
+                        <option value="rounded">Rounded</option>
+                        <option value="square">Square</option>
+                      </select>
+                    </label>
+                  </div>
+                  <div class="job-actions">
+                    <label class="checkbox-label">
+                      <input id="cvShowPhoto" type="checkbox" checked />
+                      <span>Show photo</span>
+                    </label>
+                    <button id="cvWebcamStartBtn" class="btn-secondary" type="button">Take photo with webcam</button>
+                    <button id="cvWebcamCaptureBtn" class="btn-primary" type="button" hidden>Capture</button>
+                    <button id="cvWebcamStopBtn" class="btn-ghost" type="button" hidden>Stop camera</button>
+                    <button id="cvPhotoRemoveBtn" class="btn-ghost" type="button">Remove photo</button>
+                  </div>
+                  <video id="cvWebcamVideo" class="cv-webcam-preview" autoplay playsinline muted hidden></video>
+                  <canvas id="cvWebcamCanvas" width="320" height="320" hidden></canvas>
+                </div>
+
+                <div class="sub-card">
+                  <strong>Sections: order, column &amp; SVG icons</strong>
+                  <div id="cvSectionsOrderList" class="cards-stack"></div>
+                </div>
+                <div id="cvStudioStatus" class="status-line" aria-live="polite"></div>
+              </div>
+
+              <div class="cv-studio-stage">
+                <div id="cvStudioPreview" class="cv-a4-preview" aria-label="Live A4 CV preview"></div>
+              </div>
+            </div>
+          </section>
         </section>
 
         <!-- Sources & Queue view -->

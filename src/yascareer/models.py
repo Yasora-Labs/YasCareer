@@ -50,6 +50,18 @@ class CVSectionsUpdate(BaseModel):
     languages: list[str] | None = None
 
 
+class CVDesignUpdate(BaseModel):
+    layout: str | None = None
+    accent_theme: str | None = None
+    language: str | None = None
+    show_photo: bool | None = None
+    photo_shape: str | None = None
+    photo_data_url: str | None = None
+    section_order: list[str] | None = None
+    sidebar_sections: list[str] | None = None
+    section_icons: dict[str, str] | None = None
+
+
 class CVTailorRequest(BaseModel):
     application_id: int | None = None
     title: str | None = None

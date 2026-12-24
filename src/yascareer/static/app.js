@@ -9,6 +9,10 @@ const state = {
     onboarding_dismissed: false,
   },
   profile: null,
+  cvDesign: null,
+  cvIconSvgs: {},
+  cvIcons: [],
+  webcamStream: null,
   swRegistered: false,
   deferredInstallPrompt: null,
   lastNotifiedId: 0,
@@ -568,6 +572,12 @@ function openJobDialog(job) {
       tailorPreview.innerHTML = "";
       const dlRow = document.createElement("div");
       dlRow.className = "job-actions";
+      const dlVis = document.createElement("a");
+      dlVis.className = "btn-secondary";
+      dlVis.href = `/api/cv/revisions/${encodeURIComponent(rev.id)}/export.visual.html`;
+      dlVis.target = "_blank";
+      dlVis.rel = "noopener noreferrer";
+      dlVis.textContent = "Visual A4";
       const dlPdf = document.createElement("a");
       dlPdf.className = "btn-secondary";
       dlPdf.href = `/api/cv/revisions/${encodeURIComponent(rev.id)}/export.pdf`;
@@ -583,7 +593,7 @@ function openJobDialog(job) {
       dlMd.href = `/api/applications/${encodeURIComponent(appObj.id)}/export`;
       dlMd.setAttribute("target", "_blank");
       dlMd.textContent = "Export Full Pack (Markdown)";
-      dlRow.append(dlPdf, dlDocx, dlMd);
+      dlRow.append(dlVis, dlPdf, dlDocx, dlMd);
       const clPre = document.createElement("pre");
       clPre.className = "preview-box";
       clPre.textContent = appObj.cover_letter_draft || "";
@@ -611,6 +621,12 @@ function openJobDialog(job) {
       tailorPreview.innerHTML = "";
       const dlRow = document.createElement("div");
       dlRow.className = "job-actions";
+      const dlVis = document.createElement("a");
+      dlVis.className = "btn-secondary";
+      dlVis.href = `/api/cv/revisions/${encodeURIComponent(rev.id)}/export.visual.html`;
+      dlVis.target = "_blank";
+      dlVis.rel = "noopener noreferrer";
+      dlVis.textContent = "Visual A4";
       const dlPdf = document.createElement("a");
       dlPdf.className = "btn-secondary";
       dlPdf.href = `/api/cv/revisions/${encodeURIComponent(rev.id)}/export.pdf`;
@@ -626,7 +642,7 @@ function openJobDialog(job) {
       dlMd.href = `/api/cv/revisions/${encodeURIComponent(rev.id)}/export.md`;
       dlMd.setAttribute("download", `yascareer-cv-revision-${rev.id}.md`);
       dlMd.textContent = "Download Markdown";
-      dlRow.append(dlPdf, dlDocx, dlMd);
+      dlRow.append(dlVis, dlPdf, dlDocx, dlMd);
       const pre = document.createElement("pre");
       pre.className = "preview-box";
       pre.textContent = rev.tailored_text || "";
@@ -847,6 +863,259 @@ async function loadProfile() {
   setLines("secProjects", sec.projects || []);
   setLines("secEducation", sec.education || []);
   setLines("secCertifications", sec.certifications || []);
+  renderCvStudioPreview();
+}
+
+const CV_LABELS = {
+  en: {
+    contact: "Contact",
+    summary: "Summary",
+    skills: "Skills",
+    experience: "Experience",
+    projects: "Projects",
+    education: "Education",
+    certifications: "Certifications",
+    languages: "Languages",
+  },
+  de: {
+    contact: "Kontakt",
+    summary: "Kurzprofil",
+    skills: "Kenntnisse",
+    experience: "Berufserfahrung",
+    projects: "Projekte",
+    education: "Ausbildung",
+    certifications: "Zertifikate",
+    languages: "Sprachen",
+  },
+};
+
+function currentStudioSections() {
+  const splitLines = (id) =>
+    (document.getElementById(id)?.value || "")
+      .split("\n")
+      .map((s) => s.trim())
+      .filter(Boolean);
+  const splitCsv = (id) =>
+    (document.getElementById(id)?.value || "")
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+  return {
+    display_name: (document.getElementById("profName")?.value || state.profile?.display_name || "Candidate").trim(),
+    headline: (document.getElementById("profHeadline")?.value || state.profile?.headline || "").trim(),
+    summary: (document.getElementById("secSummary")?.value || "").trim(),
+    contact: splitLines("secContact"),
+    skills: splitCsv("profSkills"),
+    experience: splitLines("secExperience"),
+    projects: splitLines("secProjects"),
+    education: splitLines("secEducation"),
+    certifications: splitLines("secCertifications"),
+    languages: splitCsv("profLanguages"),
+  };
+}
+
+function renderCvStudioSectionControls() {
+  const container = document.getElementById("cvSectionsOrderList");
+  const d = state.cvDesign;
+  if (!container || !d) return;
+  container.replaceChildren();
+  const order = d.section_order || [];
+  const sidebarSet = new Set(d.sidebar_sections || []);
+  const icons = state.cvIcons.length ? state.cvIcons : ["user", "briefcase", "sparkles", "code", "graduation", "award", "globe", "none"];
+
+  order.forEach((secKey, idx) => {
+    const row = document.createElement("div");
+    row.className = "cv-section-row";
+
+    const name = document.createElement("span");
+    name.className = "cv-section-name";
+    name.textContent = secKey.charAt(0).toUpperCase() + secKey.slice(1);
+
+    const controls = document.createElement("div");
+    controls.className = "cv-section-controls";
+
+    const upBtn = document.createElement("button");
+    upBtn.type = "button";
+    upBtn.className = "btn-ghost";
+    upBtn.textContent = "↑";
+    upBtn.setAttribute("aria-label", `Move ${secKey} up`);
+    upBtn.disabled = idx === 0;
+    upBtn.addEventListener("click", () => {
+      if (idx <= 0) return;
+      const copy = [...order];
+      [copy[idx - 1], copy[idx]] = [copy[idx], copy[idx - 1]];
+      d.section_order = copy;
+      renderCvStudioSectionControls();
+      renderCvStudioPreview();
+    });
+
+    const downBtn = document.createElement("button");
+    downBtn.type = "button";
+    downBtn.className = "btn-ghost";
+    downBtn.textContent = "↓";
+    downBtn.setAttribute("aria-label", `Move ${secKey} down`);
+    downBtn.disabled = idx === order.length - 1;
+    downBtn.addEventListener("click", () => {
+      if (idx >= order.length - 1) return;
+      const copy = [...order];
+      [copy[idx + 1], copy[idx]] = [copy[idx], copy[idx + 1]];
+      d.section_order = copy;
+      renderCvStudioSectionControls();
+      renderCvStudioPreview();
+    });
+
+    const colSel = document.createElement("select");
+    colSel.setAttribute("aria-label", `${secKey} column`);
+    for (const [val, lbl] of [["main", "Main"], ["sidebar", "Sidebar"]]) {
+      const opt = document.createElement("option");
+      opt.value = val;
+      opt.textContent = lbl;
+      opt.selected = val === (sidebarSet.has(secKey) ? "sidebar" : "main");
+      colSel.appendChild(opt);
+    }
+    colSel.addEventListener("change", () => {
+      const set = new Set(d.sidebar_sections || []);
+      if (colSel.value === "sidebar") set.add(secKey);
+      else set.delete(secKey);
+      d.sidebar_sections = Array.from(set);
+      renderCvStudioPreview();
+    });
+
+    const iconSel = document.createElement("select");
+    iconSel.setAttribute("aria-label", `${secKey} icon`);
+    const curIcon = (d.section_icons || {})[secKey] || "none";
+    for (const ic of icons) {
+      const opt = document.createElement("option");
+      opt.value = ic;
+      opt.textContent = `Icon: ${ic}`;
+      opt.selected = ic === curIcon;
+      iconSel.appendChild(opt);
+    }
+    iconSel.addEventListener("change", () => {
+      d.section_icons = { ...(d.section_icons || {}), [secKey]: iconSel.value };
+      renderCvStudioPreview();
+    });
+
+    controls.append(upBtn, downBtn, colSel, iconSel);
+    row.append(name, controls);
+    container.appendChild(row);
+  });
+}
+
+function renderCvStudioPreview() {
+  const host = document.getElementById("cvStudioPreview");
+  const d = state.cvDesign;
+  if (!host || !d) return;
+
+  const sections = currentStudioSections();
+  const lang = d.language === "de" ? "de" : "en";
+  const labels = CV_LABELS[lang] || CV_LABELS.en;
+  const icons = d.section_icons || {};
+
+  const renderBlock = (key) => {
+    const svg = state.cvIconSvgs[icons[key] || "none"] || "";
+    const iconHtml = svg ? `<span class="cv-icon">${svg}</span>` : "";
+    const label = esc(labels[key] || key);
+    if (key === "summary") {
+      if (!sections.summary) return "";
+      return `<section class="cv-block"><h2>${iconHtml}${label}</h2><p>${esc(sections.summary)}</p></section>`;
+    }
+    if (key === "skills" || key === "languages") {
+      const items = sections[key] || [];
+      if (!items.length) return "";
+      const tags = items.map((t) => `<span class="cv-tag">${esc(t)}</span>`).join("");
+      return `<section class="cv-block"><h2>${iconHtml}${label}</h2><div class="cv-tags">${tags}</div></section>`;
+    }
+    const items = sections[key] || [];
+    if (!items.length) return "";
+    const lis = items.map((it) => `<li>${esc(it)}</li>`).join("");
+    return `<section class="cv-block"><h2>${iconHtml}${label}</h2><ul class="cv-list">${lis}</ul></section>`;
+  };
+
+  const photoHtml =
+    d.show_photo && d.photo_data_url
+      ? `<div class="cv-photo-wrap"><img class="cv-photo cv-photo-${esc(d.photo_shape || "circle")}" src="${esc(d.photo_data_url)}" alt="${esc(sections.display_name)}" /></div>`
+      : "";
+
+  const contactSvg = state.cvIconSvgs[icons.contact || "mail"] || "";
+  const contactHtml = sections.contact.length
+    ? `<section class="cv-block"><h2>${contactSvg ? `<span class="cv-icon">${contactSvg}</span>` : ""}${esc(labels.contact)}</h2><ul class="cv-contact-list">${sections.contact.map((c) => `<li>${esc(c)}</li>`).join("")}</ul></section>`
+    : "";
+
+  const order = d.section_order || [];
+  const sidebarSet = new Set(d.sidebar_sections || []);
+  let bodyHtml = "";
+  if (d.layout === "two_column") {
+    const side = contactHtml ? [contactHtml] : [];
+    const main = [];
+    for (const key of order) {
+      const htmlBlock = renderBlock(key);
+      if (!htmlBlock) continue;
+      if (sidebarSet.has(key)) side.push(htmlBlock);
+      else main.push(htmlBlock);
+    }
+    bodyHtml = `<div class="cv-columns"><aside class="cv-sidebar">${side.join("")}</aside><div class="cv-main">${main.join("")}</div></div>`;
+  } else {
+    const single = contactHtml ? [contactHtml] : [];
+    for (const key of order) {
+      const htmlBlock = renderBlock(key);
+      if (htmlBlock) single.push(htmlBlock);
+    }
+    bodyHtml = `<div class="cv-single">${single.join("")}</div>`;
+  }
+
+  host.innerHTML = `
+    <article class="cv-sheet cv-layout-${esc(d.layout || "two_column")} cv-accent-${esc(d.accent_theme || "navy")}">
+      <header class="cv-header">
+        ${photoHtml}
+        <div class="cv-identity">
+          <h1>${esc(sections.display_name || "Candidate")}</h1>
+          ${sections.headline ? `<p class="cv-headline">${esc(sections.headline)}</p>` : ""}
+        </div>
+      </header>
+      ${bodyHtml}
+    </article>
+  `;
+}
+
+function stopCvWebcam() {
+  if (state.webcamStream) {
+    state.webcamStream.getTracks().forEach((t) => t.stop());
+    state.webcamStream = null;
+  }
+  const video = document.getElementById("cvWebcamVideo");
+  const capBtn = document.getElementById("cvWebcamCaptureBtn");
+  const stopBtn = document.getElementById("cvWebcamStopBtn");
+  if (video) {
+    video.srcObject = null;
+    video.hidden = true;
+  }
+  if (capBtn) capBtn.hidden = true;
+  if (stopBtn) stopBtn.hidden = true;
+}
+
+async function loadCvStudio() {
+  if (!document.getElementById("cvStudioPanel")) return;
+  try {
+    const meta = await api("/api/cv-studio/design");
+    state.cvDesign = meta.design;
+    state.cvIconSvgs = meta.icon_svgs || {};
+    state.cvIcons = meta.icons || [];
+    const layoutEl = document.getElementById("cvDesignLayout");
+    const accentEl = document.getElementById("cvDesignAccent");
+    const langEl = document.getElementById("cvDesignLang");
+    const shapeEl = document.getElementById("cvPhotoShape");
+    const showEl = document.getElementById("cvShowPhoto");
+    if (layoutEl) layoutEl.value = meta.design.layout || "two_column";
+    if (accentEl) accentEl.value = meta.design.accent_theme || "navy";
+    if (langEl) langEl.value = meta.design.language || "auto";
+    if (shapeEl) shapeEl.value = meta.design.photo_shape || "circle";
+    if (showEl) showEl.checked = Boolean(meta.design.show_photo);
+    renderCvStudioSectionControls();
+    renderCvStudioPreview();
+  } catch {
+    // ignore
+  }
 }
 
 async function loadCvRevisions() {
@@ -884,6 +1153,12 @@ async function loadCvRevisions() {
 
       const actions = document.createElement("div");
       actions.className = "job-actions";
+      const dlVis = document.createElement("a");
+      dlVis.className = "btn-secondary";
+      dlVis.href = `/api/cv/revisions/${encodeURIComponent(rev.id)}/export.visual.html`;
+      dlVis.target = "_blank";
+      dlVis.rel = "noopener noreferrer";
+      dlVis.textContent = "Visual A4";
       const dlPdf = document.createElement("a");
       dlPdf.className = "btn-secondary";
       dlPdf.href = `/api/cv/revisions/${encodeURIComponent(rev.id)}/export.pdf`;
@@ -907,7 +1182,7 @@ async function loadCvRevisions() {
         await api(`/api/cv/revisions/${encodeURIComponent(rev.id)}`, { method: "DELETE" });
         await loadCvRevisions();
       });
-      actions.append(dlPdf, dlDocx, dlMd, delBtn);
+      actions.append(dlVis, dlPdf, dlDocx, dlMd, delBtn);
       head.append(info, actions);
       card.appendChild(head);
       container.appendChild(card);
@@ -1070,6 +1345,12 @@ async function renderAutoApplyRunItems(runId, container) {
         const links = document.createElement("div");
         links.className = "job-actions";
         if (item.application_id) {
+          const vis = document.createElement("a");
+          vis.className = "btn-secondary";
+          vis.href = `/api/applications/${encodeURIComponent(item.application_id)}/export.visual.html`;
+          vis.target = "_blank";
+          vis.rel = "noopener noreferrer";
+          vis.textContent = "Visual A4";
           const pdf = document.createElement("a");
           pdf.className = "btn-secondary";
           pdf.href = `/api/applications/${encodeURIComponent(item.application_id)}/export.pdf`;
@@ -1080,7 +1361,7 @@ async function renderAutoApplyRunItems(runId, container) {
           docx.href = `/api/applications/${encodeURIComponent(item.application_id)}/export.docx`;
           docx.setAttribute("download", `yascareer-application-${item.application_id}-cv.docx`);
           docx.textContent = "CV (DOCX)";
-          links.append(pdf, docx);
+          links.append(vis, pdf, docx);
         }
         if (item.apply_url && /^https?:\/\//i.test(item.apply_url)) {
           const open = document.createElement("a");
@@ -1487,6 +1768,7 @@ async function loadApplications() {
         </div>
         <div class="job-actions">
           <button class="btn-secondary" data-action="interview-prep" type="button">Prepare for interview</button>
+          <a class="btn-secondary" href="/api/applications/${encodeURIComponent(app.id)}/export.visual.html" target="_blank" rel="noopener noreferrer">Visual A4</a>
           <a class="btn-secondary" href="/api/applications/${encodeURIComponent(app.id)}/export.pdf" download="yascareer-application-${encodeURIComponent(app.id)}-cv.pdf">CV (PDF)</a>
           <a class="btn-secondary" href="/api/applications/${encodeURIComponent(app.id)}/export.docx" download="yascareer-application-${encodeURIComponent(app.id)}-cv.docx">CV (DOCX)</a>
           <a class="btn-ghost" href="/api/applications/${encodeURIComponent(app.id)}/export" target="_blank">Export Markdown</a>
@@ -1633,6 +1915,7 @@ async function loadApplications() {
 }
 
 function switchView(view) {
+  if (state.view === "profile" && view !== "profile") stopCvWebcam();
   state.view = view;
   document.querySelectorAll(".nav-item").forEach((b) => {
     const isActive = b.dataset.view === view;
@@ -1658,7 +1941,10 @@ function switchView(view) {
     loadReminders();
     loadNotifications();
   }
-  if (view === "profile") loadCvRevisions();
+  if (view === "profile") {
+    loadCvRevisions();
+    loadCvStudio();
+  }
   if (view === "applications") loadAutoApply();
   if (view === "sources") loadAutopilot();
   if (view === "settings") loadBlockedCompanies();
@@ -1841,6 +2127,151 @@ document.addEventListener("DOMContentLoaded", async () => {
     } catch (err) {
       setStatus("autopilotStatus", `Save failed: ${err.message}`, true);
     }
+  });
+
+  // ---- Visual CV Studio listeners ----
+  for (const id of [
+    "profName",
+    "profHeadline",
+    "profSkills",
+    "profLanguages",
+    "secSummary",
+    "secContact",
+    "secExperience",
+    "secProjects",
+    "secEducation",
+    "secCertifications",
+  ]) {
+    document.getElementById(id)?.addEventListener("input", () => renderCvStudioPreview());
+  }
+
+  document.getElementById("cvDesignLayout")?.addEventListener("change", (e) => {
+    if (!state.cvDesign) return;
+    state.cvDesign.layout = e.target.value;
+    renderCvStudioPreview();
+  });
+  document.getElementById("cvDesignAccent")?.addEventListener("change", (e) => {
+    if (!state.cvDesign) return;
+    state.cvDesign.accent_theme = e.target.value;
+    renderCvStudioPreview();
+  });
+  document.getElementById("cvDesignLang")?.addEventListener("change", (e) => {
+    if (!state.cvDesign) return;
+    state.cvDesign.language = e.target.value;
+    renderCvStudioPreview();
+  });
+  document.getElementById("cvPhotoShape")?.addEventListener("change", (e) => {
+    if (!state.cvDesign) return;
+    state.cvDesign.photo_shape = e.target.value;
+    renderCvStudioPreview();
+  });
+  document.getElementById("cvShowPhoto")?.addEventListener("change", (e) => {
+    if (!state.cvDesign) return;
+    state.cvDesign.show_photo = Boolean(e.target.checked);
+    renderCvStudioPreview();
+  });
+
+  document.getElementById("cvDesignSaveBtn")?.addEventListener("click", async () => {
+    if (!state.cvDesign) return;
+    setStatus("cvStudioStatus", "Saving Visual CV design...");
+    try {
+      const res = await api("/api/cv-studio/design", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(state.cvDesign),
+      });
+      state.cvDesign = res.design;
+      setStatus("cvStudioStatus", "Visual CV design saved locally.");
+      renderCvStudioPreview();
+    } catch (err) {
+      setStatus("cvStudioStatus", `Save failed: ${err.message}`, true);
+    }
+  });
+
+  document.getElementById("cvPrintVisualBtn")?.addEventListener("click", () => {
+    window.print();
+  });
+
+  document.getElementById("cvPhotoInput")?.addEventListener("change", async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const fd = new FormData();
+    fd.append("file", file);
+    setStatus("cvStudioStatus", "Uploading photo locally...");
+    try {
+      const res = await api("/api/cv-studio/photo", { method: "POST", body: fd });
+      state.cvDesign = res.design;
+      const showEl = document.getElementById("cvShowPhoto");
+      if (showEl) showEl.checked = true;
+      setStatus("cvStudioStatus", "Photo saved locally.");
+      renderCvStudioPreview();
+    } catch (err) {
+      setStatus("cvStudioStatus", `Photo upload failed: ${err.message}`, true);
+    }
+  });
+
+  document.getElementById("cvPhotoRemoveBtn")?.addEventListener("click", async () => {
+    try {
+      const res = await api("/api/cv-studio/photo", { method: "DELETE" });
+      state.cvDesign = res.design;
+      setStatus("cvStudioStatus", "Photo removed.");
+      renderCvStudioPreview();
+    } catch (err) {
+      setStatus("cvStudioStatus", `Could not remove photo: ${err.message}`, true);
+    }
+  });
+
+  document.getElementById("cvWebcamStartBtn")?.addEventListener("click", async () => {
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setStatus("cvStudioStatus", "Webcam not supported in this browser.", true);
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ video: { width: 480, height: 480 } });
+      state.webcamStream = stream;
+      const video = document.getElementById("cvWebcamVideo");
+      video.srcObject = stream;
+      video.hidden = false;
+      document.getElementById("cvWebcamCaptureBtn").hidden = false;
+      document.getElementById("cvWebcamStopBtn").hidden = false;
+      setStatus("cvStudioStatus", "Camera ready. Click Capture to take your CV photo.");
+    } catch (err) {
+      setStatus("cvStudioStatus", `Camera access denied: ${err.message}`, true);
+    }
+  });
+
+  document.getElementById("cvWebcamStopBtn")?.addEventListener("click", () => {
+    stopCvWebcam();
+    setStatus("cvStudioStatus", "Camera stopped.");
+  });
+
+  document.getElementById("cvWebcamCaptureBtn")?.addEventListener("click", async () => {
+    const video = document.getElementById("cvWebcamVideo");
+    const canvas = document.getElementById("cvWebcamCanvas");
+    if (!video || !canvas || !state.webcamStream) return;
+    const size = Math.min(video.videoWidth || 320, video.videoHeight || 320);
+    const sx = Math.max(0, ((video.videoWidth || 320) - size) / 2);
+    const sy = Math.max(0, ((video.videoHeight || 320) - size) / 2);
+    canvas.width = 320;
+    canvas.height = 320;
+    const ctx = canvas.getContext("2d");
+    ctx.drawImage(video, sx, sy, size, size, 0, 0, 320, 320);
+    stopCvWebcam();
+    canvas.toBlob(async (blob) => {
+      if (!blob) return;
+      const fd = new FormData();
+      fd.append("file", new File([blob], "webcam-photo.jpg", { type: "image/jpeg" }));
+      try {
+        const res = await api("/api/cv-studio/photo", { method: "POST", body: fd });
+        state.cvDesign = res.design;
+        const showEl = document.getElementById("cvShowPhoto");
+        if (showEl) showEl.checked = true;
+        setStatus("cvStudioStatus", "Webcam photo captured and saved locally.");
+        renderCvStudioPreview();
+      } catch (err) {
+        setStatus("cvStudioStatus", `Capture save failed: ${err.message}`, true);
+      }
+    }, "image/jpeg", 0.9);
   });
 
   document.getElementById("searchForm").addEventListener("submit", (e) => {
@@ -2311,6 +2742,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       await Promise.all([
         loadSettings(),
         loadProfile(),
+        loadCvStudio(),
         loadCvRevisions(),
         loadAutoApply(),
         loadAutopilot(),
@@ -2332,6 +2764,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   await Promise.allSettled([
     loadSettings(),
     loadProfile(),
+    loadCvStudio(),
     loadCvRevisions(),
     loadAutoApply(),
     loadAutopilot(),
