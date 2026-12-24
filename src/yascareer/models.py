@@ -66,6 +66,23 @@ class PreparePackRequest(BaseModel):
     stage: str = "ready_for_review"
 
 
+class DismissJobRequest(BaseModel):
+    reason: str = "dismissed"
+    block_company: bool = False
+
+
+class AutopilotConfigUpdate(BaseModel):
+    enabled: bool | None = None
+    interval_hours: int | None = None
+    sync_limit: int | None = None
+    run_auto_apply: bool | None = None
+    eml_watch_dir: str | None = None
+
+
+class InterviewPrepRequest(BaseModel):
+    application_id: int | None = None
+
+
 class AutoApplyConfigUpdate(BaseModel):
     enabled: bool | None = None
     min_match_score: float | None = None
