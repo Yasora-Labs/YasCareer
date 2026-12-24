@@ -1,4 +1,4 @@
-"""Built-in regional and global source packs users can toggle from Sources & Queue."""
+"""Built-in regional and global source packs (Germany, Switzerland, Austria & international)."""
 
 from __future__ import annotations
 
@@ -25,71 +25,89 @@ class SourcePreset:
 
 PACKS: dict[str, dict[str, Any]] = {
     "germany": {
-        "label": "Germany / DACH pack",
-        "countries": ["DE", "AT", "CH"],
-        "description": "Bundesagentur für Arbeit (public Jobsuche) and Arbeitnow.",
+        "label": "Germany pack (DE)",
+        "countries": ["DE"],
+        "description": (
+            "Bundesagentur für Arbeit (IT, Java, Python, Cloud, Homeoffice), Arbeitnow, "
+            "GermanTechJobs, Berlin Startup Jobs, Jobicy DE, and The Muse Berlin."
+        ),
+    },
+    "switzerland": {
+        "label": "Switzerland pack (CH)",
+        "countries": ["CH"],
+        "description": (
+            "SwissDevJobs RSS, Jobicy Switzerland, Remotive CH/DACH, The Muse Zurich, "
+            "Arbeitnow EU, and Himalayas CH/EU."
+        ),
+    },
+    "austria": {
+        "label": "Austria pack (AT)",
+        "countries": ["AT"],
+        "description": "Jobicy Austria, Remotive AT/DACH, and The Muse Vienna.",
     },
     "uk": {
         "label": "United Kingdom & Ireland pack",
         "countries": ["UK", "GB", "IE"],
-        "description": "Public UK/IE & Europe-friendly tech feeds (Remotive & WWR).",
+        "description": (
+            "DevITJobs UK RSS, Remotive Software Dev, WWR Back-End, Jobicy UK, and The Muse London."
+        ),
     },
     "us": {
         "label": "United States pack",
         "countries": ["US"],
-        "description": "Public US & Americas remote tech feeds (Remotive, WWR DevOps/Programming).",
+        "description": "Remotive US, WWR DevOps, Jobicy USA, and The Muse US.",
     },
     "canada": {
         "label": "Canada pack",
         "countries": ["CA"],
-        "description": "Public Canada & North America remote tech feeds (Remotive & WWR).",
+        "description": "Remotive Canada, Jobicy Canada, and The Muse Toronto.",
     },
     "netherlands": {
         "label": "Netherlands & Benelux pack",
         "countries": ["NL", "BE"],
-        "description": "Public European & Benelux tech feeds (Arbeitnow & Remotive EU).",
+        "description": "Arbeitnow EU, Remotive EU, Jobicy Netherlands, and The Muse Amsterdam.",
     },
     "france": {
         "label": "France pack",
         "countries": ["FR"],
-        "description": "Public France & European tech feeds (Remotive & WWR Full-Stack).",
+        "description": "Remotive France, WWR Full-Stack, Jobicy France, and The Muse Paris.",
     },
     "nordics": {
         "label": "Nordics pack (SE, NO, DK, FI)",
         "countries": ["SE", "NO", "DK", "FI"],
-        "description": "Public Nordic & Europe remote tech feeds (Remotive EU & WWR).",
+        "description": "Remotive EMEA, Jobicy Europe, and Himalayas EU remote.",
     },
     "spain_portugal": {
         "label": "Spain & Portugal pack",
         "countries": ["ES", "PT"],
-        "description": "Public Iberia & Europe remote tech feeds (Remotive & WWR).",
+        "description": "Remotive Spain, Jobicy Spain, and The Muse Madrid.",
     },
     "italy": {
         "label": "Italy pack",
         "countries": ["IT"],
-        "description": "Public Italy & Europe remote tech feeds (Remotive & WWR).",
+        "description": "Remotive Italy, Jobicy Italy, and The Muse Milan.",
     },
     "poland_cee": {
         "label": "Poland & CEE pack (PL, CZ, HU, RO)",
         "countries": ["PL", "CZ", "HU", "RO"],
-        "description": "Public Central/Eastern Europe remote tech feeds (Remotive EU & WWR).",
+        "description": "Remotive Poland/CEE and Jobicy Poland.",
     },
     "australia_nz": {
         "label": "Australia & New Zealand pack",
         "countries": ["AU", "NZ"],
-        "description": "Public APAC & Australia/NZ remote tech feeds (Remotive & WWR).",
+        "description": "Remotive Australia/APAC and Jobicy Australia.",
     },
     "global_remote": {
         "label": "Global remote pack",
         "countries": ["GLOBAL", "EU"],
-        "description": "Public remote job feeds: Remotive and We Work Remotely.",
+        "description": "Remotive, We Work Remotely, Himalayas, RemoteOK, and Jobicy Europe.",
     },
 }
 
 COUNTRY_TO_PACK: dict[str, str] = {
     "DE": "germany",
-    "AT": "germany",
-    "CH": "germany",
+    "CH": "switzerland",
+    "AT": "austria",
     "UK": "uk",
     "GB": "uk",
     "IE": "uk",
@@ -117,6 +135,7 @@ COUNTRY_TO_PACK: dict[str, str] = {
 }
 
 PRESETS: tuple[SourcePreset, ...] = (
+    # ---- Germany (DE) ----
     SourcePreset(
         "de_bundesagentur_homeoffice",
         "Bundesagentur: Homeoffice (last 7 days)",
@@ -145,12 +164,148 @@ PRESETS: tuple[SourcePreset, ...] = (
         rate_limit_seconds=3.0,
     ),
     SourcePreset(
+        "de_bundesagentur_python_homeoffice",
+        "Bundesagentur: Python & Data, Homeoffice",
+        "germany",
+        "bundesagentur",
+        "Official job exchange, Python and data roles with Homeoffice, last 14 days.",
+        {"was": "Python", "homeoffice": True, "published_since_days": 14},
+        rate_limit_seconds=3.0,
+    ),
+    SourcePreset(
+        "de_bundesagentur_cloud_homeoffice",
+        "Bundesagentur: Cloud & DevOps, Homeoffice",
+        "germany",
+        "bundesagentur",
+        "Official job exchange, Cloud/DevOps/SRE roles with Homeoffice, last 14 days.",
+        {"was": "DevOps", "homeoffice": True, "published_since_days": 14},
+        rate_limit_seconds=3.0,
+    ),
+    SourcePreset(
         "de_arbeitnow",
         "Arbeitnow",
         "germany",
         "arbeitnow",
         "Public job board API focused on Germany and visa-friendly roles.",
         {"url": "https://www.arbeitnow.com/api/job-board-api"},
+    ),
+    SourcePreset(
+        "de_germantechjobs_rss",
+        "GermanTechJobs (Public RSS)",
+        "germany",
+        "feed",
+        "Public RSS feed of German software engineering jobs with transparent salaries.",
+        {"url": "https://germantechjobs.de/job_feed.xml", "country": "DE"},
+        rate_limit_seconds=4.0,
+    ),
+    SourcePreset(
+        "de_berlinstartupjobs_rss",
+        "Berlin Startup Jobs: Engineering (RSS)",
+        "germany",
+        "feed",
+        "Public RSS feed of engineering roles across Berlin startups.",
+        {"url": "https://berlinstartupjobs.com/engineering/feed/", "country": "DE"},
+        rate_limit_seconds=4.0,
+    ),
+    SourcePreset(
+        "de_jobicy",
+        "Jobicy: Germany Remote",
+        "germany",
+        "jobicy",
+        "Public Jobicy API filtered for Germany-eligible remote roles.",
+        {"geo": "germany"},
+        rate_limit_seconds=3.0,
+    ),
+    SourcePreset(
+        "de_themuse_berlin",
+        "The Muse: Berlin, Germany",
+        "germany",
+        "themuse",
+        "Public The Muse jobs API for Berlin and Germany tech employers.",
+        {"location": "Berlin, Germany", "category": "Software Engineering"},
+        rate_limit_seconds=3.0,
+    ),
+    # ---- Switzerland (CH) ----
+    SourcePreset(
+        "ch_swissdevjobs_rss",
+        "SwissDevJobs (Public RSS)",
+        "switzerland",
+        "feed",
+        "Public RSS feed of Swiss software engineering jobs with transparent CHF salaries.",
+        {"url": "https://swissdevjobs.ch/job_feed.xml", "country": "CH"},
+        rate_limit_seconds=4.0,
+    ),
+    SourcePreset(
+        "ch_jobicy",
+        "Jobicy: Switzerland Remote",
+        "switzerland",
+        "jobicy",
+        "Public Jobicy API filtered for Switzerland-eligible remote roles.",
+        {"geo": "switzerland"},
+        rate_limit_seconds=3.0,
+    ),
+    SourcePreset(
+        "ch_remotive_ch",
+        "Remotive: Switzerland & DACH Remote",
+        "switzerland",
+        "remotive",
+        "Public Remotive API filtered for Switzerland-eligible remote roles.",
+        {"url": "https://remotive.com/api/remote-jobs?search=Switzerland"},
+    ),
+    SourcePreset(
+        "ch_themuse_zurich",
+        "The Muse: Zurich, Switzerland",
+        "switzerland",
+        "themuse",
+        "Public The Muse jobs API for Zurich and Swiss tech employers.",
+        {"location": "Zurich, Switzerland", "category": "Software Engineering"},
+        rate_limit_seconds=3.0,
+    ),
+    SourcePreset(
+        "ch_himalayas_ch",
+        "Himalayas: Switzerland & Europe Remote",
+        "switzerland",
+        "himalayas",
+        "Public Himalayas API filtered for Switzerland, EU, and global remote roles.",
+        {"country": "CH"},
+        rate_limit_seconds=3.0,
+    ),
+    # ---- Austria (AT) ----
+    SourcePreset(
+        "at_jobicy",
+        "Jobicy: Austria Remote",
+        "austria",
+        "jobicy",
+        "Public Jobicy API filtered for Austria-eligible remote roles.",
+        {"geo": "austria"},
+        rate_limit_seconds=3.0,
+    ),
+    SourcePreset(
+        "at_remotive_at",
+        "Remotive: Austria & DACH Remote",
+        "austria",
+        "remotive",
+        "Public Remotive API filtered for Austria-eligible remote roles.",
+        {"url": "https://remotive.com/api/remote-jobs?search=Austria"},
+    ),
+    SourcePreset(
+        "at_themuse_vienna",
+        "The Muse: Vienna, Austria",
+        "austria",
+        "themuse",
+        "Public The Muse jobs API for Vienna tech roles.",
+        {"location": "Vienna, Austria", "category": "Software Engineering"},
+        rate_limit_seconds=3.0,
+    ),
+    # ---- UK & Ireland ----
+    SourcePreset(
+        "uk_devitjobs_rss",
+        "DevITJobs UK (Public RSS)",
+        "uk",
+        "feed",
+        "Public RSS feed of UK software engineering jobs with transparent GBP salaries.",
+        {"url": "https://devitjobs.uk/job_feed.xml", "country": "UK"},
+        rate_limit_seconds=4.0,
     ),
     SourcePreset(
         "uk_remotive_software",
@@ -173,6 +328,25 @@ PRESETS: tuple[SourcePreset, ...] = (
         rate_limit_seconds=5.0,
     ),
     SourcePreset(
+        "uk_jobicy",
+        "Jobicy: United Kingdom Remote",
+        "uk",
+        "jobicy",
+        "Public Jobicy API filtered for UK-eligible remote roles.",
+        {"geo": "uk"},
+        rate_limit_seconds=3.0,
+    ),
+    SourcePreset(
+        "uk_themuse_london",
+        "The Muse: London, UK",
+        "uk",
+        "themuse",
+        "Public The Muse jobs API for London and UK employers.",
+        {"location": "London, United Kingdom", "category": "Software Engineering"},
+        rate_limit_seconds=3.0,
+    ),
+    # ---- United States ----
+    SourcePreset(
         "us_remotive_software",
         "Remotive: Software Dev (US/Global)",
         "us",
@@ -193,6 +367,25 @@ PRESETS: tuple[SourcePreset, ...] = (
         rate_limit_seconds=5.0,
     ),
     SourcePreset(
+        "us_jobicy",
+        "Jobicy: USA Remote",
+        "us",
+        "jobicy",
+        "Public Jobicy API filtered for USA remote roles.",
+        {"geo": "usa"},
+        rate_limit_seconds=3.0,
+    ),
+    SourcePreset(
+        "us_themuse_us",
+        "The Muse: Flexible / Remote US",
+        "us",
+        "themuse",
+        "Public The Muse jobs API for US remote software engineering.",
+        {"location": "Flexible / Remote", "category": "Software Engineering"},
+        rate_limit_seconds=3.0,
+    ),
+    # ---- Canada ----
+    SourcePreset(
         "ca_remotive_na",
         "Remotive: Canada & North America Remote",
         "canada",
@@ -200,6 +393,25 @@ PRESETS: tuple[SourcePreset, ...] = (
         "Public Remotive feed filtered for Canada/North America remote roles.",
         {"url": "https://remotive.com/api/remote-jobs?search=Canada"},
     ),
+    SourcePreset(
+        "ca_jobicy",
+        "Jobicy: Canada Remote",
+        "canada",
+        "jobicy",
+        "Public Jobicy API filtered for Canada remote roles.",
+        {"geo": "canada"},
+        rate_limit_seconds=3.0,
+    ),
+    SourcePreset(
+        "ca_themuse_toronto",
+        "The Muse: Toronto, Canada",
+        "canada",
+        "themuse",
+        "Public The Muse jobs API for Toronto tech roles.",
+        {"location": "Toronto, Canada", "category": "Software Engineering"},
+        rate_limit_seconds=3.0,
+    ),
+    # ---- Netherlands & Benelux ----
     SourcePreset(
         "nl_arbeitnow_eu",
         "Arbeitnow (EU / Netherlands friendly)",
@@ -216,6 +428,25 @@ PRESETS: tuple[SourcePreset, ...] = (
         "Public Remotive feed filtered for Europe-eligible remote roles.",
         {"url": "https://remotive.com/api/remote-jobs?search=Europe"},
     ),
+    SourcePreset(
+        "nl_jobicy",
+        "Jobicy: Netherlands Remote",
+        "netherlands",
+        "jobicy",
+        "Public Jobicy API filtered for Netherlands remote roles.",
+        {"geo": "netherlands"},
+        rate_limit_seconds=3.0,
+    ),
+    SourcePreset(
+        "nl_themuse_amsterdam",
+        "The Muse: Amsterdam, Netherlands",
+        "netherlands",
+        "themuse",
+        "Public The Muse jobs API for Amsterdam employers.",
+        {"location": "Amsterdam, Netherlands", "category": "Software Engineering"},
+        rate_limit_seconds=3.0,
+    ),
+    # ---- France ----
     SourcePreset(
         "fr_remotive_eu",
         "Remotive: France & Europe Remote",
@@ -237,6 +468,25 @@ PRESETS: tuple[SourcePreset, ...] = (
         rate_limit_seconds=5.0,
     ),
     SourcePreset(
+        "fr_jobicy",
+        "Jobicy: France Remote",
+        "france",
+        "jobicy",
+        "Public Jobicy API filtered for France remote roles.",
+        {"geo": "france"},
+        rate_limit_seconds=3.0,
+    ),
+    SourcePreset(
+        "fr_themuse_paris",
+        "The Muse: Paris, France",
+        "france",
+        "themuse",
+        "Public The Muse jobs API for Paris tech employers.",
+        {"location": "Paris, France", "category": "Software Engineering"},
+        rate_limit_seconds=3.0,
+    ),
+    # ---- Nordics ----
+    SourcePreset(
         "nordics_remotive_eu",
         "Remotive: Nordics & EMEA Remote",
         "nordics",
@@ -244,6 +494,16 @@ PRESETS: tuple[SourcePreset, ...] = (
         "Public Remotive feed filtered for EMEA/Nordics remote engineering roles.",
         {"url": "https://remotive.com/api/remote-jobs?search=EMEA"},
     ),
+    SourcePreset(
+        "nordics_jobicy_eu",
+        "Jobicy: Europe & Nordics Remote",
+        "nordics",
+        "jobicy",
+        "Public Jobicy API filtered for Europe-eligible remote roles.",
+        {"geo": "europe"},
+        rate_limit_seconds=3.0,
+    ),
+    # ---- Spain & Portugal ----
     SourcePreset(
         "iberia_remotive_es",
         "Remotive: Spain, Portugal & Europe Remote",
@@ -253,6 +513,25 @@ PRESETS: tuple[SourcePreset, ...] = (
         {"url": "https://remotive.com/api/remote-jobs?search=Spain"},
     ),
     SourcePreset(
+        "iberia_jobicy_es",
+        "Jobicy: Spain Remote",
+        "spain_portugal",
+        "jobicy",
+        "Public Jobicy API filtered for Spain remote roles.",
+        {"geo": "spain"},
+        rate_limit_seconds=3.0,
+    ),
+    SourcePreset(
+        "iberia_themuse_madrid",
+        "The Muse: Madrid, Spain",
+        "spain_portugal",
+        "themuse",
+        "Public The Muse jobs API for Madrid tech roles.",
+        {"location": "Madrid, Spain", "category": "Software Engineering"},
+        rate_limit_seconds=3.0,
+    ),
+    # ---- Italy ----
+    SourcePreset(
         "it_remotive_eu",
         "Remotive: Italy & Europe Remote",
         "italy",
@@ -260,6 +539,25 @@ PRESETS: tuple[SourcePreset, ...] = (
         "Public Remotive feed filtered for Italy/Europe remote roles.",
         {"url": "https://remotive.com/api/remote-jobs?search=Italy"},
     ),
+    SourcePreset(
+        "it_jobicy_it",
+        "Jobicy: Italy Remote",
+        "italy",
+        "jobicy",
+        "Public Jobicy API filtered for Italy remote roles.",
+        {"geo": "italy"},
+        rate_limit_seconds=3.0,
+    ),
+    SourcePreset(
+        "it_themuse_milan",
+        "The Muse: Milan, Italy",
+        "italy",
+        "themuse",
+        "Public The Muse jobs API for Milan tech roles.",
+        {"location": "Milan, Italy", "category": "Software Engineering"},
+        rate_limit_seconds=3.0,
+    ),
+    # ---- Poland & CEE ----
     SourcePreset(
         "cee_remotive_pl",
         "Remotive: Poland & CEE Remote",
@@ -269,6 +567,16 @@ PRESETS: tuple[SourcePreset, ...] = (
         {"url": "https://remotive.com/api/remote-jobs?search=Poland"},
     ),
     SourcePreset(
+        "cee_jobicy_pl",
+        "Jobicy: Poland Remote",
+        "poland_cee",
+        "jobicy",
+        "Public Jobicy API filtered for Poland remote roles.",
+        {"geo": "poland"},
+        rate_limit_seconds=3.0,
+    ),
+    # ---- Australia & NZ ----
+    SourcePreset(
         "apac_remotive_au",
         "Remotive: Australia & APAC Remote",
         "australia_nz",
@@ -276,6 +584,16 @@ PRESETS: tuple[SourcePreset, ...] = (
         "Public Remotive feed filtered for Australia/APAC remote roles.",
         {"url": "https://remotive.com/api/remote-jobs?search=Australia"},
     ),
+    SourcePreset(
+        "apac_jobicy_au",
+        "Jobicy: Australia Remote",
+        "australia_nz",
+        "jobicy",
+        "Public Jobicy API filtered for Australia remote roles.",
+        {"geo": "australia"},
+        rate_limit_seconds=3.0,
+    ),
+    # ---- Global Remote ----
     SourcePreset(
         "global_remotive",
         "Remotive (all remote jobs)",
@@ -304,6 +622,33 @@ PRESETS: tuple[SourcePreset, ...] = (
         "Public RSS feed of every We Work Remotely category.",
         {"url": "https://weworkremotely.com/remote-jobs.rss", "remote_only": True},
         rate_limit_seconds=5.0,
+    ),
+    SourcePreset(
+        "global_himalayas",
+        "Himalayas (Global Remote)",
+        "global_remote",
+        "himalayas",
+        "Public Himalayas API with exact opening timestamps and salary ranges.",
+        {},
+        rate_limit_seconds=3.0,
+    ),
+    SourcePreset(
+        "global_remoteok",
+        "RemoteOK (Global Remote Tech)",
+        "global_remote",
+        "remoteok",
+        "Public RemoteOK API with exact opening timestamps, tags, and salaries.",
+        {},
+        rate_limit_seconds=4.0,
+    ),
+    SourcePreset(
+        "global_jobicy_eu",
+        "Jobicy: Europe Remote",
+        "global_remote",
+        "jobicy",
+        "Public Jobicy API for Europe-wide remote engineering roles.",
+        {"geo": "europe"},
+        rate_limit_seconds=3.0,
     ),
 )
 
@@ -430,10 +775,15 @@ def apply_profile_source_defaults(
     with conn:
         for st in stacks:
             term = str(st["search_term"])
-            if country_upper in ("DE", "AT", "CH"):
+            if country_upper == "DE":
                 adapter_type = "bundesagentur"
                 name = f"Bundesagentur: {term} (Auto stack)"
                 cfg = {"was": term, "homeoffice": True, "published_since_days": 14}
+                rate = 3.0
+            elif country_upper == "CH":
+                adapter_type = "jobicy"
+                name = f"Jobicy Switzerland: {term} (Auto stack)"
+                cfg = {"geo": "switzerland", "tag": term.lower()}
                 rate = 3.0
             else:
                 adapter_type = "remotive"

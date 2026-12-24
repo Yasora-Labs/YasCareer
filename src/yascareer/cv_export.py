@@ -1,4 +1,4 @@
-"""Strictly grounded role-tailored CV generator and single-column ATS DOCX/Markdown exporter."""
+"""Strictly grounded role-tailored CV & Cover Letter generator and ATS DOCX/Markdown exporter."""
 
 from __future__ import annotations
 
@@ -198,6 +198,89 @@ def build_tailored_cv(
         "sections": tailored_sections,
         "ats_audit": audit,
         "grounded": True,
+    }
+
+
+def build_tailored_cover_letter(
+    profile: dict[str, Any],
+    job: dict[str, Any],
+    *,
+    tailored_cv: dict[str, Any] | None = None,
+) -> str:
+    """Build a strictly grounded, job-description-adjusted cover letter using ONLY CV facts."""
+    built = tailored_cv or build_tailored_cv(profile, job)
+    audit = built["ats_audit"]
+    sections = built["sections"]
+
+    name = str(profile.get("display_name") or sections.get("display_name") or "Candidate").strip()
+    company = str(job.get("company") or "Hiring Team").strip()
+    role_title = str(job.get("title") or "the open position").strip()
+    matched = audit.get("matched_skills") or []
+    verified_skills = sections.get("skills") or profile.get("skills") or []
+    highlighted = matched[:6] if matched else verified_skills[:5]
+    skills_phrase = ", ".join(highlighted) if highlighted else "the skills documented in my CV"
+
+    langs = sections.get("languages") or profile.get("languages") or []
+    lang_phrase = ", ".join(langs) if langs else "English"
+
+    paragraphs: list[str] = [
+        f"Dear Hiring Team at {company},",
+        (
+            f"I am applying for the {role_title} position at {company}. "
+            f"My documented background directly aligns with your requirements in {skills_phrase}, "
+            f"with working proficiency in {lang_phrase}."
+        ),
+    ]
+
+    # Include up to 2 highest-relevance verbatim experience/project highlights from the CV.
+    highlights: list[str] = []
+    for item in (sections.get("experience") or [])[:2]:
+        if item and item not in highlights:
+            highlights.append(item)
+    if not highlights:
+        for item in (sections.get("projects") or [])[:2]:
+            if item and item not in highlights:
+                highlights.append(item)
+    if highlights:
+        bullets = "\n".join(f"- {h}" for h in highlights)
+        paragraphs.append(
+            "Relevant verified highlights from my experience:\n" + bullets
+        )
+
+    location = str(job.get("location") or "").strip()
+    work_model = str(job.get("work_model") or "").strip()
+    fit_bits: list[str] = []
+    if work_model and work_model != "unknown":
+        fit_bits.append(f"work setup ({work_model})")
+    if location:
+        fit_bits.append(f"location ({location})")
+    fit_note = (
+        f" Your role's {' and '.join(fit_bits)} fits my availability well."
+        if fit_bits
+        else ""
+    )
+
+    paragraphs.append(
+        "I would welcome the opportunity to discuss how my factual experience can contribute to "
+        f"your team.{fit_note}"
+    )
+    paragraphs.append(f"Sincerely,\n{name}")
+    return "\n\n".join(paragraphs)
+
+
+def build_tailored_application_pack(
+    profile: dict[str, Any],
+    job: dict[str, Any],
+    *,
+    cv_sections: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Generate both an adjusted ATS CV and an adjusted Cover Letter for a target job."""
+    tailored_cv = build_tailored_cv(profile, job, cv_sections=cv_sections)
+    cover_letter = build_tailored_cover_letter(profile, job, tailored_cv=tailored_cv)
+    return {
+        "tailored_cv": tailored_cv,
+        "cover_letter": cover_letter,
+        "ats_audit": tailored_cv["ats_audit"],
     }
 
 

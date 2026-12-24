@@ -55,6 +55,43 @@ function safeHref(url) {
   return /^https?:\/\//i.test(String(url || "")) ? esc(url) : "#";
 }
 
+function scoreTier(score, verdict) {
+  if (verdict === "mismatch" || (typeof score === "number" && score < 45)) return "err";
+  if (typeof score === "number" && score >= 70) return "ok";
+  return "warn";
+}
+
+function formatOpenedAt(isoStr, source) {
+  if (!isoStr) return "Opened: unknown";
+  const prefix = source === "discovered" ? "Discovered" : "Opened";
+  const raw = String(isoStr).trim();
+  const display = raw.includes("T") ? raw.replace("T", " ").replace("+00:00", " UTC").slice(0, 20) : raw;
+  const parsed = Date.parse(raw);
+  if (Number.isNaN(parsed)) return `${prefix}: ${display}`;
+  const diffMs = Date.now() - parsed;
+  if (diffMs < 0) return `${prefix}: ${display}`;
+  const mins = Math.floor(diffMs / 60000);
+  const hours = Math.floor(mins / 60);
+  const days = Math.floor(hours / 24);
+  let rel = "";
+  if (mins < 60) rel = `${Math.max(1, mins)}m ago`;
+  else if (hours < 48) rel = `${hours}h ago`;
+  else rel = `${days}d ago`;
+  return `${prefix}: ${display} (${rel})`;
+}
+
+function formatSkillMatch(bd) {
+  if (!bd || typeof bd !== "object") return "";
+  if (bd.skill_match_percent === undefined) return "";
+  const pct = Number(bd.skill_match_percent).toFixed(1).replace(/\.0$/, "");
+  const m = bd.matched_skills_count;
+  const n = bd.required_skills_count;
+  if (typeof m === "number" && typeof n === "number" && n > 0) {
+    return `Skills ${pct}% (${m}/${n})`;
+  }
+  return `Skills ${pct}%`;
+}
+
 function applyThemeAndDir(theme, dir) {
   const html = document.documentElement;
   html.setAttribute("data-theme", theme);
@@ -315,16 +352,17 @@ function openJobDialog(job) {
 
   const meta = document.createElement("div");
   meta.className = "job-meta";
-  meta.textContent = `${job.location || "Location unspecified"} · ${job.work_model} · Canonical: ${job.canonical_url}`;
+  meta.textContent = `${job.location || "Location unspecified"} · ${job.work_model} · ${formatOpenedAt(job.opened_at, job.opened_at_source)} · Canonical: ${job.canonical_url}`;
   bodyEl.appendChild(meta);
 
   if (job.score_breakdown && typeof job.score_breakdown === "object") {
     const bdTitle = document.createElement("strong");
-    const atsInfo =
-      job.score_breakdown.ats_match_percent !== undefined
-        ? ` · ATS keywords ${Math.round(job.score_breakdown.ats_match_percent)}%`
+    const skillInfo = formatSkillMatch(job.score_breakdown);
+    const mustPct =
+      job.score_breakdown.must_have_match_percent !== undefined
+        ? ` · Core requirements ${job.score_breakdown.must_have_match_percent}%`
         : "";
-    bdTitle.textContent = `Match breakdown (${Math.round(job.score || 0)}% · ${job.score_breakdown.verdict || ""}${atsInfo})`;
+    bdTitle.textContent = `Match breakdown (${Math.round(job.score || 0)}% · ${job.score_breakdown.verdict || ""}${skillInfo ? " · " + skillInfo : ""}${mustPct})`;
     bodyEl.appendChild(bdTitle);
 
     const grid = document.createElement("div");
@@ -333,22 +371,26 @@ function openJobDialog(job) {
     for (const [key, val] of Object.entries(subBreakdown)) {
       const item = document.createElement("div");
       item.className = "breakdown-item";
-      const label = document.createElement("div");
-      label.textContent = key;
-      const detail = document.createElement("div");
-      detail.className = "muted";
-      if (Array.isArray(val)) {
-        detail.textContent = val.length ? val.join(", ") : "None";
-      } else if (val && typeof val === "object") {
-        detail.textContent =
-          val.status !== undefined
-            ? `${val.status} (${val.score ?? 0})`
-            : JSON.stringify(val);
+      const head = document.createElement("div");
+      head.className = "breakdown-head";
+      const label = document.createElement("span");
+      label.textContent = key.replace(/_/g, " ");
+      const detail = document.createElement("strong");
+      if (typeof val === "number") {
+        detail.textContent = `${val}%`;
+        head.append(label, detail);
+        const meter = document.createElement("div");
+        meter.className = "meter";
+        const fill = document.createElement("div");
+        fill.className = `meter-fill tier-${scoreTier(val, "")}`;
+        fill.style.width = `${Math.max(0, Math.min(100, val))}%`;
+        meter.appendChild(fill);
+        item.append(head, meter);
       } else {
-        detail.textContent = String(val ?? "");
+        detail.textContent = Array.isArray(val) ? (val.length ? val.join(", ") : "None") : String(val ?? "");
+        head.append(label, detail);
+        item.appendChild(head);
       }
-      item.appendChild(label);
-      item.appendChild(detail);
       grid.appendChild(item);
     }
     bodyEl.appendChild(grid);
@@ -375,9 +417,11 @@ function openJobDialog(job) {
     }
     if (Array.isArray(job.score_breakdown.cv_evidence) && job.score_breakdown.cv_evidence.length) {
       const evWrap = document.createElement("details");
+      evWrap.className = "history";
       const evSum = document.createElement("summary");
       evSum.textContent = `CV screening evidence (${job.score_breakdown.cv_evidence.length} matched)`;
       const evList = document.createElement("ul");
+      evList.className = "history-list";
       for (const ev of job.score_breakdown.cv_evidence) {
         const li = document.createElement("li");
         li.textContent = `${ev.skill}: ${ev.snippet}`;
@@ -390,13 +434,58 @@ function openJobDialog(job) {
 
   const atsActions = document.createElement("div");
   atsActions.className = "job-actions";
+  const preparePackBtn = document.createElement("button");
+  preparePackBtn.type = "button";
+  preparePackBtn.className = "btn-primary";
+  preparePackBtn.textContent = "Prepare tailored CV & Cover Letter";
   const tailorBtn = document.createElement("button");
   tailorBtn.type = "button";
-  tailorBtn.className = "btn-primary";
-  tailorBtn.textContent = "Tailor ATS CV";
+  tailorBtn.className = "btn-secondary";
+  tailorBtn.textContent = "Tailor CV only";
   const tailorStatus = document.createElement("div");
   tailorStatus.className = "status-line";
   const tailorPreview = document.createElement("div");
+
+  preparePackBtn.addEventListener("click", async () => {
+    preparePackBtn.disabled = true;
+    tailorStatus.textContent = "Adjusting CV & cover letter to job description...";
+    try {
+      const pack = await api(`/api/jobs/${job.id}/prepare-pack`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({}),
+      });
+      const rev = pack.cv_revision;
+      const appObj = pack.application;
+      const score = pack.ats_audit?.ats_score ?? "-";
+      tailorStatus.textContent = `Saved adjusted CV & cover letter (Application #${appObj.id}, ATS ${score}%).`;
+      tailorPreview.innerHTML = "";
+      const dlRow = document.createElement("div");
+      dlRow.className = "job-actions";
+      const dlDocx = document.createElement("a");
+      dlDocx.className = "btn-secondary";
+      dlDocx.href = `/api/cv/revisions/${encodeURIComponent(rev.id)}/export.docx`;
+      dlDocx.setAttribute("download", `yascareer-cv-revision-${rev.id}.docx`);
+      dlDocx.textContent = "Download tailored CV (DOCX)";
+      const dlMd = document.createElement("a");
+      dlMd.className = "btn-ghost";
+      dlMd.href = `/api/applications/${encodeURIComponent(appObj.id)}/export`;
+      dlMd.setAttribute("target", "_blank");
+      dlMd.textContent = "Export Full Pack (Markdown)";
+      dlRow.append(dlDocx, dlMd);
+      const clPre = document.createElement("pre");
+      clPre.className = "preview-box";
+      clPre.textContent = appObj.cover_letter_draft || "";
+      tailorPreview.append(dlRow, clPre);
+      await Promise.all([loadCvRevisions(), loadApplications(), refreshStats()]);
+    } catch (err) {
+      tailorStatus.textContent = `Prepare failed: ${err.message}`;
+      tailorStatus.classList.add("text-err");
+    } finally {
+      preparePackBtn.disabled = false;
+    }
+  });
+
   tailorBtn.addEventListener("click", async () => {
     tailorBtn.disabled = true;
     tailorStatus.textContent = "Building grounded ATS CV...";
@@ -423,8 +512,7 @@ function openJobDialog(job) {
       dlMd.textContent = "Download Markdown";
       dlRow.append(dlDocx, dlMd);
       const pre = document.createElement("pre");
-      pre.className = "muted";
-      pre.style.whiteSpace = "pre-wrap";
+      pre.className = "preview-box";
       pre.textContent = rev.tailored_text || "";
       tailorPreview.append(dlRow, pre);
       loadCvRevisions().catch(() => {});
@@ -435,7 +523,7 @@ function openJobDialog(job) {
       tailorBtn.disabled = false;
     }
   });
-  atsActions.appendChild(tailorBtn);
+  atsActions.append(preparePackBtn, tailorBtn);
   bodyEl.append(atsActions, tailorStatus, tailorPreview);
 
   const desc = document.createElement("p");
@@ -457,6 +545,7 @@ async function loadJobs() {
   const q = document.getElementById("searchQuery").value.trim();
   const wm = document.getElementById("filterWorkModel").value;
   const country = document.getElementById("filterCountry").value.trim();
+  const sort = document.getElementById("filterSort")?.value || "score";
   const shortlisted = document.getElementById("filterShortlist").checked;
   const includeDup = document.getElementById("filterDuplicates").checked;
 
@@ -464,6 +553,7 @@ async function loadJobs() {
     query: q,
     work_model: wm,
     country,
+    sort,
     shortlisted_only: String(shortlisted),
     include_duplicates: String(includeDup),
   });
@@ -491,14 +581,16 @@ async function loadJobs() {
       const salaryText = job.salary_min
         ? `${job.salary_min} ${job.salary_currency || ""}`
         : "Salary undisclosed";
-      const scoreText =
-        job.score !== null && job.score !== undefined
-          ? `Match ${Math.round(job.score)}%`
-          : "Unscored";
-      const atsBadge =
-        job.score_breakdown?.ats_match_percent !== undefined
-          ? `<span class="pill">ATS ${Math.round(job.score_breakdown.ats_match_percent)}%</span>`
-          : "";
+      const hasScore = job.score !== null && job.score !== undefined;
+      const scoreText = hasScore ? `Match ${Math.round(job.score)}%` : "Unscored";
+      const tier = hasScore ? scoreTier(job.score, job.score_breakdown?.verdict) : "";
+      const scoreClass = tier ? `pill pill-${tier}` : "pill";
+      const dotClass = tier && tier !== "ok" ? `dot dot-${tier}` : "dot";
+      const skillLabel = formatSkillMatch(job.score_breakdown);
+      const skillPctNum = Number(job.score_breakdown?.skill_match_percent ?? 0);
+      const skillClass = skillPctNum >= 70 ? "pill pill-accent" : "pill";
+      const skillBadge = skillLabel ? `<span class="${skillClass}">${esc(skillLabel)}</span>` : "";
+      const openedBadge = `<span class="pill">${esc(formatOpenedAt(job.opened_at, job.opened_at_source))}</span>`;
       const dupBadge = job.duplicate_of_id
         ? `<span class="pill">Duplicate of #${esc(job.duplicate_of_id)}</span>`
         : "";
@@ -512,17 +604,18 @@ async function loadJobs() {
               <span class="pill"></span>
               <span class="pill"></span>
               <span class="pill">${esc(salaryText)}</span>
-              ${atsBadge}
+              ${skillBadge}
+              ${openedBadge}
               ${dupBadge}
             </div>
           </div>
-          <span class="pill"><span class="dot"></span>${esc(scoreText)}</span>
+          <span class="${scoreClass}"><span class="${dotClass}"></span>${esc(scoreText)}</span>
         </div>
         <div class="job-actions">
           <button class="btn-secondary" data-action="details" type="button"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8v.01"/></svg>Details &amp; score</button>
           <button class="btn-secondary" data-action="shortlist" type="button"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="m5 12 4.5 4.5L19 7"/></svg>${job.shortlisted ? "Shortlisted" : "Shortlist"}</button>
           <button class="btn-secondary" data-action="save" type="button"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M7 4h10a1 1 0 0 1 1 1v15l-6-4-6 4V5a1 1 0 0 1 1-1Z"/></svg>${job.saved ? "Saved" : "Save"}</button>
-          <button class="btn-secondary" data-action="draft" type="button"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M7 3h7l5 5v13a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1Z"/><path d="M14 3v5h5"/></svg>Draft application</button>
+          <button class="btn-primary" data-action="draft" type="button"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M7 3h7l5 5v13a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1Z"/><path d="M14 3v5h5"/></svg>Prepare tailored CV &amp; letter</button>
           <a class="btn-ghost" href="${safeHref(job.canonical_url)}" target="_blank" rel="noopener noreferrer">Open source</a>
         </div>
       `;
@@ -544,12 +637,12 @@ async function loadJobs() {
         await Promise.all([loadJobs(), refreshStats()]);
       });
       card.querySelector('[data-action="draft"]').addEventListener("click", async () => {
-        await api("/api/applications", {
+        await api(`/api/jobs/${job.id}/prepare-pack`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ job_id: job.id, notes: "" }),
+          body: JSON.stringify({}),
         });
-        await Promise.all([loadApplications(), refreshStats()]);
+        await Promise.all([loadApplications(), loadCvRevisions(), refreshStats()]);
         switchView("applications");
       });
       list.appendChild(card);
@@ -584,7 +677,7 @@ async function loadProfile() {
       stacksEl.appendChild(lbl);
       for (const st of stacks) {
         const pill = document.createElement("span");
-        pill.className = "pill";
+        pill.className = "pill pill-accent";
         pill.textContent = st.stack;
         stacksEl.appendChild(pill);
       }
@@ -614,7 +707,7 @@ async function loadCvRevisions() {
     if (!revs.length) {
       const p = document.createElement("p");
       p.className = "muted";
-      p.textContent = "No tailored CV revisions yet. Open any job in Discover and click Tailor ATS CV.";
+      p.textContent = "No tailored CV revisions yet. Open any job in Discover and click Prepare tailored CV & letter.";
       container.appendChild(p);
       return;
     }
@@ -631,7 +724,7 @@ async function loadCvRevisions() {
       meta.className = "job-meta";
       const atsScore = rev.ats_audit?.ats_score;
       const pill = document.createElement("span");
-      pill.className = "pill";
+      pill.className = atsScore !== undefined && atsScore >= 70 ? "pill pill-ok" : "pill";
       pill.textContent = atsScore !== undefined ? `ATS ${Math.round(atsScore)}%` : "Grounded CV";
       const stamp = document.createElement("span");
       stamp.textContent = (rev.updated_at || "").replace("T", " ").slice(0, 16);
@@ -665,6 +758,158 @@ async function loadCvRevisions() {
     }
   } catch (err) {
     setStatus("cvRevisionsStatus", `Could not load revisions: ${err.message}`, true);
+  }
+}
+
+async function renderAutoApplyRunItems(runId, container) {
+  container.replaceChildren();
+  const loading = document.createElement("p");
+  loading.className = "muted";
+  loading.textContent = "Loading run details...";
+  container.appendChild(loading);
+  try {
+    const detail = await api(`/api/auto-apply/runs/${encodeURIComponent(runId)}`);
+    container.replaceChildren();
+    if (!detail.items || !detail.items.length) {
+      const empty = document.createElement("p");
+      empty.className = "muted";
+      empty.textContent = "No jobs evaluated in this run.";
+      container.appendChild(empty);
+      return;
+    }
+    for (const item of detail.items) {
+      const sub = document.createElement("div");
+      sub.className = "sub-card";
+      const top = document.createElement("div");
+      top.className = "job-header";
+      const title = document.createElement("strong");
+      title.textContent = `${item.job_title} — ${item.job_company}`;
+      const badge = document.createElement("span");
+      const statusTier = item.status === "confirmed_sent" ? "ok" : item.status === "prepared" ? "accent" : "warn";
+      badge.className = `pill pill-${statusTier}`;
+      badge.textContent = item.status;
+      top.append(title, badge);
+
+      const meta = document.createElement("div");
+      meta.className = "job-meta";
+      meta.textContent = `Match ${item.match_score ?? "-"}% · Skills ${item.skill_match_percent ?? "-"}% · ${item.reason || ""}`;
+
+      sub.append(top, meta);
+      if (item.application_id || item.apply_url) {
+        const links = document.createElement("div");
+        links.className = "job-actions";
+        if (item.application_id) {
+          const docx = document.createElement("a");
+          docx.className = "btn-secondary";
+          docx.href = `/api/applications/${encodeURIComponent(item.application_id)}/export.docx`;
+          docx.setAttribute("download", `yascareer-application-${item.application_id}-cv.docx`);
+          docx.textContent = "Tailored CV (DOCX)";
+          links.appendChild(docx);
+        }
+        if (item.apply_url && /^https?:\/\//i.test(item.apply_url)) {
+          const open = document.createElement("a");
+          open.className = "btn-ghost";
+          open.href = item.apply_url;
+          open.target = "_blank";
+          open.rel = "noopener noreferrer";
+          open.textContent = "Open job";
+          links.appendChild(open);
+        }
+        sub.appendChild(links);
+      }
+      container.appendChild(sub);
+    }
+  } catch (err) {
+    container.textContent = `Could not load run items: ${err.message}`;
+  }
+}
+
+async function loadAutoApply() {
+  if (!document.getElementById("autoApplyPanel")) return;
+  try {
+    const cfg = await api("/api/auto-apply/config");
+    document.getElementById("aaMinScore").value = cfg.min_match_score ?? 70;
+    document.getElementById("aaMinSkills").value = cfg.min_skill_match_percent ?? 60;
+    document.getElementById("aaMaxPerRun").value = cfg.max_applications_per_run ?? 10;
+    document.getElementById("aaReqWorkModel").checked = Boolean(cfg.require_work_model_match);
+    document.getElementById("aaReqLang").checked = Boolean(cfg.require_language_match);
+    document.getElementById("aaReqLoc").checked = Boolean(cfg.require_location_match);
+    document.getElementById("aaExclude").value = (cfg.exclude_keywords || []).join(", ");
+
+    const runs = await api("/api/auto-apply/runs");
+    const box = document.getElementById("autoApplyRunsList");
+    box.replaceChildren();
+    for (const run of runs.slice(0, 5)) {
+      const card = document.createElement("div");
+      card.className = "job-card glass-surface";
+      const head = document.createElement("div");
+      head.className = "job-header";
+      const info = document.createElement("div");
+      const h3 = document.createElement("h3");
+      h3.className = "job-title";
+      h3.textContent = `Auto-Apply Run #${run.id}`;
+      const statusPill = document.createElement("span");
+      statusPill.className = run.status === "confirmed" ? "pill pill-ok" : "pill pill-accent";
+      statusPill.textContent = run.status;
+      const meta = document.createElement("div");
+      meta.className = "job-meta";
+      meta.textContent = `Prepared: ${run.prepared_count} · Confirmed: ${run.confirmed_count} · Skipped: ${run.skipped_count} · ${(run.created_at || "").replace("T", " ").slice(0, 16)}`;
+      info.append(h3, meta);
+      head.append(info, statusPill);
+      card.appendChild(head);
+
+      if (run.prepared_count > run.confirmed_count) {
+        const confirmRow = document.createElement("div");
+        confirmRow.className = "job-actions";
+        const phraseInput = document.createElement("input");
+        phraseInput.type = "text";
+        phraseInput.placeholder = "Type CONFIRM SEND";
+        phraseInput.setAttribute("aria-label", "Batch confirmation phrase");
+        const confirmBtn = document.createElement("button");
+        confirmBtn.type = "button";
+        confirmBtn.className = "btn-primary";
+        confirmBtn.textContent = "Confirm batch & mark sent";
+        confirmBtn.addEventListener("click", async () => {
+          try {
+            const res = await api(`/api/auto-apply/runs/${run.id}/confirm`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                confirmed_by_user: true,
+                confirmation_phrase: phraseInput.value.trim(),
+              }),
+            });
+            setStatus(
+              "autoApplyStatus",
+              `Run #${run.id}: confirmed ${res.receipts.length} application(s).`
+            );
+            await Promise.all([loadAutoApply(), loadApplications(), refreshStats()]);
+          } catch (err) {
+            setStatus("autoApplyStatus", `Confirmation failed: ${err.message}`, true);
+          }
+        });
+        confirmRow.append(phraseInput, confirmBtn);
+        card.appendChild(confirmRow);
+      }
+
+      const details = document.createElement("details");
+      details.className = "history";
+      const summary = document.createElement("summary");
+      summary.textContent = `Inspect evaluated jobs (${run.prepared_count} prepared, ${run.skipped_count} skipped)`;
+      const itemsBox = document.createElement("div");
+      itemsBox.className = "cards-stack";
+      details.append(summary, itemsBox);
+      details.addEventListener("toggle", () => {
+        if (details.open && !itemsBox.dataset.loaded) {
+          itemsBox.dataset.loaded = "1";
+          renderAutoApplyRunItems(run.id, itemsBox);
+        }
+      });
+      card.appendChild(details);
+      box.appendChild(card);
+    }
+  } catch (err) {
+    setStatus("autoApplyStatus", `Auto-Apply load error: ${err.message}`, true);
   }
 }
 
@@ -936,7 +1181,7 @@ async function loadApplications() {
   container.innerHTML = "";
   if (!apps.length) {
     container.innerHTML =
-      '<p class="muted">No drafts yet. Open Discover and click Draft application on a job.</p>';
+      '<p class="muted">No drafts yet. Open Discover and click Prepare tailored CV & letter, or run Auto-Apply Mode above.</p>';
     return;
   }
 
@@ -964,7 +1209,10 @@ async function loadApplications() {
             <span class="pill">${app.confirmation_receipt ? "Receipt: " + esc(app.confirmation_receipt) : "Unconfirmed draft"}</span>
           </div>
         </div>
-        <a class="btn-ghost" href="/api/applications/${encodeURIComponent(app.id)}/export" target="_blank">Export Markdown</a>
+        <div class="job-actions">
+          <a class="btn-secondary" href="/api/applications/${encodeURIComponent(app.id)}/export.docx" download="yascareer-application-${encodeURIComponent(app.id)}-cv.docx">Tailored CV (DOCX)</a>
+          <a class="btn-ghost" href="/api/applications/${encodeURIComponent(app.id)}/export" target="_blank">Export Markdown</a>
+        </div>
       </div>
       <label class="field">
         <span>Cover letter</span>
@@ -1121,6 +1369,7 @@ function switchView(view) {
   };
   if (view === "reminders") loadReminders();
   if (view === "profile") loadCvRevisions();
+  if (view === "applications") loadAutoApply();
   document.getElementById("pageTitle").textContent = titles[view] || "YasCareer";
 }
 
@@ -1259,6 +1508,33 @@ document.addEventListener("DOMContentLoaded", async () => {
     e.preventDefault();
     loadJobs();
   });
+  document.getElementById("filterSort")?.addEventListener("change", () => loadJobs());
+
+  document.querySelectorAll("#quickFilters .chip").forEach((chip) => {
+    chip.addEventListener("click", () => {
+      const mode = chip.dataset.quick;
+      document.querySelectorAll("#quickFilters .chip").forEach((c) => c.classList.remove("active"));
+      if (mode === "reset" || mode === "all") {
+        document.getElementById("searchQuery").value = "";
+        document.getElementById("filterWorkModel").value = "";
+        document.getElementById("filterCountry").value = "";
+        document.getElementById("filterSort").value = "score";
+        document.getElementById("filterShortlist").checked = false;
+        document.getElementById("filterDuplicates").checked = false;
+        document.querySelector('#quickFilters .chip[data-quick="all"]')?.classList.add("active");
+      } else if (mode === "DE" || mode === "CH" || mode === "AT") {
+        document.getElementById("filterCountry").value = mode;
+        chip.classList.add("active");
+      } else if (mode === "remote") {
+        document.getElementById("filterWorkModel").value = "remote";
+        chip.classList.add("active");
+      } else if (mode === "newest") {
+        document.getElementById("filterSort").value = "opened_at";
+        chip.classList.add("active");
+      }
+      loadJobs();
+    });
+  });
 
   document.getElementById("syncDefaultBtn").addEventListener("click", async () => {
     if (!state.sources.length) {
@@ -1278,6 +1554,36 @@ document.addEventListener("DOMContentLoaded", async () => {
     } catch (err) {
       setStatus("jobsStatus", `Sync failed: ${err.message}`, true);
     }
+  });
+
+  document.getElementById("syncAllBtn")?.addEventListener("click", async () => {
+    const enabled = state.sources.filter((s) => s.enabled && s.adapter_type !== "manual");
+    if (!enabled.length) {
+      setStatus("sourcesStatus", "No enabled external sources to sync.", true);
+      return;
+    }
+    const btn = document.getElementById("syncAllBtn");
+    btn.disabled = true;
+    const limit = state.settings?.default_sync_limit || 25;
+    let totalNew = 0;
+    let okCount = 0;
+    for (let i = 0; i < enabled.length; i += 1) {
+      const src = enabled[i];
+      setStatus("sourcesStatus", `Syncing ${i + 1}/${enabled.length}: ${src.name}...`);
+      try {
+        const res = await api(`/api/sources/${src.id}/sync?limit=${limit}`, { method: "POST" });
+        totalNew += Number(res.inserted || 0);
+        okCount += 1;
+      } catch {
+        // Individual failure is persisted on the source card; keep going.
+      }
+    }
+    setStatus(
+      "sourcesStatus",
+      `Finished syncing ${okCount}/${enabled.length} enabled sources (${totalNew} new jobs).`
+    );
+    btn.disabled = false;
+    await Promise.all([loadSources(), loadJobs(), refreshStats()]);
   });
 
   document.getElementById("cvUploadForm").addEventListener("submit", async (e) => {
@@ -1331,6 +1637,76 @@ document.addEventListener("DOMContentLoaded", async () => {
       await loadProfile();
     } catch (err) {
       setStatus("cvSectionsStatus", `Save failed: ${err.message}`, true);
+    }
+  });
+
+  const readAutoApplyForm = () => ({
+    min_match_score: Number(document.getElementById("aaMinScore")?.value || 70),
+    min_skill_match_percent: Number(document.getElementById("aaMinSkills")?.value || 60),
+    max_applications_per_run: Number(document.getElementById("aaMaxPerRun")?.value || 10),
+    require_work_model_match: Boolean(document.getElementById("aaReqWorkModel")?.checked),
+    require_language_match: Boolean(document.getElementById("aaReqLang")?.checked),
+    require_location_match: Boolean(document.getElementById("aaReqLoc")?.checked),
+    exclude_keywords: (document.getElementById("aaExclude")?.value || "")
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean),
+  });
+
+  document.getElementById("autoApplyConfigForm")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    try {
+      await api("/api/auto-apply/config", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(readAutoApplyForm()),
+      });
+      setStatus("autoApplyStatus", "Auto-Apply policy saved.");
+    } catch (err) {
+      setStatus("autoApplyStatus", `Save failed: ${err.message}`, true);
+    }
+  });
+
+  document.getElementById("aaPreviewBtn")?.addEventListener("click", async () => {
+    setStatus("autoApplyStatus", "Evaluating active jobs...");
+    try {
+      const res = await api("/api/auto-apply/preview", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(readAutoApplyForm()),
+      });
+      setStatus(
+        "autoApplyStatus",
+        `Eligible: ${res.eligible_count} (will prepare ${res.will_prepare_count}), skipped: ${res.skipped_count} of ${res.evaluated_count} active jobs.`
+      );
+      const box = document.getElementById("autoApplyPreview");
+      box.replaceChildren();
+      for (const item of res.eligible) {
+        const row = document.createElement("div");
+        row.className = "sub-card";
+        row.textContent = `${item.title} — ${item.company} · Match ${item.match_score}% · Skills ${item.skill_match_percent}%`;
+        box.appendChild(row);
+      }
+    } catch (err) {
+      setStatus("autoApplyStatus", `Preview failed: ${err.message}`, true);
+    }
+  });
+
+  document.getElementById("aaRunBtn")?.addEventListener("click", async () => {
+    setStatus("autoApplyStatus", "Preparing tailored CVs & cover letters...");
+    try {
+      const run = await api("/api/auto-apply/run", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(readAutoApplyForm()),
+      });
+      setStatus(
+        "autoApplyStatus",
+        `Run #${run.id} prepared ${run.prepared_count} tailored application(s). Review below and type CONFIRM SEND to mark sent.`
+      );
+      await Promise.all([loadAutoApply(), loadApplications(), loadCvRevisions(), refreshStats()]);
+    } catch (err) {
+      setStatus("autoApplyStatus", `Auto-Apply failed: ${err.message}`, true);
     }
   });
 
@@ -1453,6 +1829,14 @@ document.addEventListener("DOMContentLoaded", async () => {
     } else if (adapter === "bundesagentur") {
       config.was = rawVal;
       config.homeoffice = true;
+    } else if (adapter === "jobicy") {
+      if (rawVal) config.geo = rawVal;
+    } else if (adapter === "himalayas") {
+      if (rawVal) config.country = rawVal.toUpperCase();
+    } else if (adapter === "remoteok") {
+      // no extra config required
+    } else if (adapter === "themuse") {
+      if (rawVal) config.location = rawVal;
     } else if (adapter === "adzuna") {
       config.what = rawVal;
       config.country = (state.profile?.country || "de").toLowerCase();
@@ -1583,6 +1967,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         loadSettings(),
         loadProfile(),
         loadCvRevisions(),
+        loadAutoApply(),
         loadSources(),
         loadQueue(),
         loadJobs(),
@@ -1595,7 +1980,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     }
   });
 
-  await Promise.allSettled([loadSettings(), loadProfile(), loadCvRevisions()]);
+  await Promise.allSettled([loadSettings(), loadProfile(), loadCvRevisions(), loadAutoApply()]);
   const results = await Promise.allSettled([
     refreshStats(),
     loadSources(),

@@ -114,6 +114,8 @@ def export_backup_json(conn: sqlite3.Connection) -> dict[str, Any]:
         "applications",
         "interviews",
         "cv_revisions",
+        "auto_apply_runs",
+        "auto_apply_items",
         "app_settings",
         "events",
     )
@@ -160,6 +162,8 @@ def restore_backup_json(conn: sqlite3.Connection, payload: dict[str, Any]) -> di
     delete_order = (
         "events",
         "interviews",
+        "auto_apply_items",
+        "auto_apply_runs",
         "cv_revisions",
         "applications",
         "queue_jobs",
@@ -176,6 +180,8 @@ def restore_backup_json(conn: sqlite3.Connection, payload: dict[str, Any]) -> di
         "jobs",
         "applications",
         "cv_revisions",
+        "auto_apply_runs",
+        "auto_apply_items",
         "interviews",
         "app_settings",
         "events",
@@ -216,7 +222,7 @@ def export_jobs_json(conn: sqlite3.Connection) -> list[dict[str, Any]]:
         SELECT j.id, j.title, j.company, j.location, j.country, j.work_model,
                j.canonical_url, j.posting_status, j.score, j.salary_min, j.salary_max,
                j.salary_currency, j.saved, j.shortlisted, j.duplicate_of_id,
-               j.discovered_at, s.name AS source_name
+               j.posted_at, j.discovered_at, s.name AS source_name
         FROM jobs j
         LEFT JOIN sources s ON s.id = j.source_id
         ORDER BY COALESCE(j.score, -1) DESC, j.id DESC
@@ -243,6 +249,7 @@ def export_jobs_csv(conn: sqlite3.Connection) -> str:
         "duplicate_of_id",
         "source_name",
         "canonical_url",
+        "posted_at",
         "discovered_at",
     ]
     writer.writerow(headers)

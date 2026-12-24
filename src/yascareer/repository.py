@@ -7,7 +7,7 @@ import sqlite3
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from yascareer.adapters import NormalizedJob, adapter_priority
+from yascareer.adapters import NormalizedJob, adapter_priority, normalize_posted_at
 from yascareer.cv_parser import detect_primary_stacks
 from yascareer.db import redact_sensitive, utc_now
 
@@ -305,6 +305,7 @@ def upsert_jobs(
     priority = adapter_priority(src["adapter_type"] if src else None)
     with conn:
         for job in jobs:
+            posted_norm = normalize_posted_at(job.posted_at)
             existing_url = conn.execute(
                 "SELECT id FROM jobs WHERE canonical_url = ?",
                 (job.canonical_url,),
@@ -316,6 +317,7 @@ def upsert_jobs(
                     SET title = ?, company = ?, location = ?, country = ?, work_model = ?,
                         travel_required = COALESCE(?, travel_required),
                         languages_json = ?, description = ?, requirements_json = ?,
+                        posted_at = COALESCE(?, posted_at),
                         last_seen_at = ?, posting_status = 'active'
                     WHERE id = ?
                     """,
@@ -329,6 +331,7 @@ def upsert_jobs(
                         json.dumps(job.languages),
                         job.description,
                         json.dumps(job.requirements),
+                        posted_norm,
                         now,
                         existing_url["id"],
                     ),
@@ -380,7 +383,7 @@ def upsert_jobs(
                     json.dumps(job.requirements),
                     now,
                     now,
-                    job.posted_at,
+                    posted_norm,
                     priority,
                 ),
             )
@@ -453,6 +456,8 @@ def touch_source_jobs(conn: sqlite3.Connection, source_id: int) -> int:
 
 
 def _row_to_job(row: sqlite3.Row) -> dict[str, Any]:
+    posted_norm = normalize_posted_at(row["posted_at"])
+    opened_at = posted_norm or row["discovered_at"]
     return {
         "id": row["id"],
         "source_id": row["source_id"],
@@ -477,7 +482,9 @@ def _row_to_job(row: sqlite3.Row) -> dict[str, Any]:
         "posting_status": row["posting_status"],
         "discovered_at": row["discovered_at"],
         "last_seen_at": row["last_seen_at"],
-        "posted_at": row["posted_at"],
+        "posted_at": posted_norm or row["posted_at"],
+        "opened_at": opened_at,
+        "opened_at_source": "posted" if posted_norm else "discovered",
         "score": row["score"],
         "score_breakdown": _loads(row["score_breakdown_json"], None),
         "saved": bool(row["saved"]),
@@ -495,6 +502,7 @@ def search_jobs(
     include_duplicates: bool = False,
     saved_only: bool = False,
     shortlisted_only: bool = False,
+    sort: str = "score",
     limit: int = 50,
     offset: int = 0,
 ) -> list[dict[str, Any]]:
@@ -524,12 +532,23 @@ def search_jobs(
         params.extend([like, like, like, like])
 
     where = ("WHERE " + " AND ".join(clauses)) if clauses else ""
+    if sort == "opened_at":
+        order_by = (
+            "COALESCE(j.posted_at, j.discovered_at) DESC, "
+            "COALESCE(j.score, -1) DESC, j.id DESC"
+        )
+    else:
+        order_by = (
+            "COALESCE(j.score, -1) DESC, "
+            "COALESCE(j.posted_at, j.discovered_at) DESC, j.id DESC"
+        )
+
     sql = f"""
         SELECT j.*, s.name AS source_name
         FROM jobs j
         LEFT JOIN sources s ON s.id = j.source_id
         {where}
-        ORDER BY COALESCE(j.score, -1) DESC, j.discovered_at DESC, j.id DESC
+        ORDER BY {order_by}
         LIMIT ? OFFSET ?
     """
     params.extend([limit, offset])

@@ -149,7 +149,6 @@ def find_cv_evidence(
     if cv_text:
         lines.extend(ln.strip() for ln in cv_text.splitlines() if ln.strip())
 
-    # Deduplicate candidate lines while preserving order
     unique_lines: list[str] = []
     seen_lines: set[str] = set()
     for ln in lines:
@@ -375,11 +374,17 @@ def audit_cv_for_job(
     matched_set = set(matched_skills)
     missing_must_have = [kw for kw in must_have if kw not in matched_set]
     missing_nice_to_have = [kw for kw in nice_to_have if kw not in matched_set]
+    matched_must_count = len(must_have) - len(missing_must_have)
 
     if job_keywords:
         keyword_match_percent = round((len(matched_skills) / len(job_keywords)) * 100.0, 1)
     else:
         keyword_match_percent = 100.0 if candidate_skills else 0.0
+
+    if must_have:
+        must_have_match_percent = round((matched_must_count / len(must_have)) * 100.0, 1)
+    else:
+        must_have_match_percent = keyword_match_percent
 
     # Language and location eligibility
     prof_langs = {str(x).lower() for x in (profile.get("languages") or [])}
@@ -461,6 +466,9 @@ def audit_cv_for_job(
     return {
         "ats_score": ats_score,
         "keyword_match_percent": keyword_match_percent,
+        "must_have_match_percent": must_have_match_percent,
+        "matched_skills_count": len(matched_skills),
+        "required_skills_count": len(job_keywords),
         "job_keywords": job_keywords,
         "must_have_keywords": must_have,
         "nice_to_have_keywords": nice_to_have,

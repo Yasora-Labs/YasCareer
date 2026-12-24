@@ -1,14 +1,16 @@
-"""Application workspace, factual drafting, interview schedule, and confirmation gate."""
+"""Application workspace, factual tailoring, interview schedule, and confirmation gate."""
 
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 import sqlite3
 from typing import Any
 
+from yascareer.cv_export import build_tailored_application_pack, build_tailored_cover_letter
 from yascareer.db import redact_sensitive, utc_now
-from yascareer.repository import get_profile, record_event
+from yascareer.repository import get_profile, record_event, save_cv_revision
 
 CONFIRMATION_PHRASE = "CONFIRM SEND"
 ALLOWED_STAGES = frozenset(
@@ -28,63 +30,48 @@ class ConfirmationRequiredError(PermissionError):
     """Raised when an external application submit is attempted without explicit confirmation."""
 
 
+def _job_row_to_dict(job_row: sqlite3.Row) -> dict[str, Any]:
+    job = dict(job_row)
+    try:
+        job["requirements"] = json.loads(job.get("requirements_json") or "[]")
+    except ValueError:
+        job["requirements"] = []
+    try:
+        job["languages"] = json.loads(job.get("languages_json") or "[]")
+    except ValueError:
+        job["languages"] = []
+    return job
+
+
 def build_factual_cv_draft(profile: dict[str, Any], job: dict[str, Any]) -> str:
-    """Build a factual CV summary tailored to the job using ONLY profile facts."""
-    skills = profile.get("skills") or []
-    langs = profile.get("languages") or []
-    roles = profile.get("target_roles") or []
-    lines = [
-        f"# {profile.get('display_name') or 'Candidate'}",
-        profile.get("headline") or "",
-        "",
-        f"Target Role: {job.get('title')} at {job.get('company')}",
-        f"Work Model Preference: {profile.get('remote_rule')} | Country: {profile.get('country')}",
-        "",
-        "## Verified Skills",
-        ", ".join(skills) if skills else "None listed in profile",
-        "",
-        "## Languages",
-        ", ".join(langs) if langs else "None listed in profile",
-        "",
-        "## Target Roles",
-        ", ".join(roles) if roles else "None listed in profile",
-    ]
-    return "\n".join(line for line in lines if line is not None).strip()
+    """Build a factual CV summary tailored to the job using ONLY profile/CV facts."""
+    pack = build_tailored_application_pack(profile, job)
+    return pack["tailored_cv"]["tailored_text"]
 
 
 def build_factual_cover_letter(profile: dict[str, Any], job: dict[str, Any]) -> str:
-    """Build a factual cover letter draft without inventing any experience or claims."""
-    name = profile.get("display_name") or "Candidate"
-    skills = profile.get("skills") or []
-    langs = profile.get("languages") or []
-    matched = []
-    desc_lower = str(job.get("description") or "").lower()
-    for sk in skills:
-        if sk.lower() in desc_lower:
-            matched.append(sk)
-    highlighted = matched or skills[:5]
-    skills_phrase = ", ".join(highlighted) if highlighted else "the skills listed in my profile"
-    lang_phrase = ", ".join(langs) if langs else "English"
-
-    return (
-        f"Dear Hiring Team at {job.get('company')},\n\n"
-        f"I am writing to express my interest in the {job.get('title')} position.\n"
-        f"My documented background includes {skills_phrase}, with working proficiency in "
-        f"{lang_phrase}.\n\n"
-        f"I would welcome the opportunity to discuss how my factual experience aligns with "
-        f"your team's requirements.\n\n"
-        f"Sincerely,\n{name}"
-    )
+    """Build a factual cover letter draft adjusted to the job description without inventing."""
+    return build_tailored_cover_letter(profile, job)
 
 
-def create_application(conn: sqlite3.Connection, job_id: int, notes: str = "") -> dict[str, Any]:
+def create_application(
+    conn: sqlite3.Connection,
+    job_id: int,
+    notes: str = "",
+    *,
+    stage: str = "draft",
+) -> dict[str, Any]:
+    if stage not in ("draft", "ready_for_review"):
+        raise ValueError("Initial application stage must be 'draft' or 'ready_for_review'")
     job_row = conn.execute("SELECT * FROM jobs WHERE id = ?", (job_id,)).fetchone()
     if job_row is None:
         raise KeyError(f"Job {job_id} not found")
     profile = get_profile(conn)
-    job = dict(job_row)
-    cv_draft = build_factual_cv_draft(profile, job)
-    cl_draft = build_factual_cover_letter(profile, job)
+    job = _job_row_to_dict(job_row)
+    pack = build_tailored_application_pack(profile, job)
+    tailored_cv = pack["tailored_cv"]
+    cv_draft = tailored_cv["tailored_text"]
+    cl_draft = pack["cover_letter"]
     now = utc_now()
     with conn:
         cur = conn.execute(
@@ -92,9 +79,9 @@ def create_application(conn: sqlite3.Connection, job_id: int, notes: str = "") -
             INSERT INTO applications (
                 job_id, stage, cv_draft, cover_letter_draft, notes,
                 confirmation_required, confirmed_by_user, created_at, updated_at
-            ) VALUES (?, 'draft', ?, ?, ?, 1, 0, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, 1, 0, ?, ?)
             """,
-            (job_id, cv_draft, cl_draft, notes, now, now),
+            (job_id, stage, cv_draft, cl_draft, notes, now, now),
         )
         app_id = int(cur.lastrowid)
         record_event(
@@ -102,9 +89,102 @@ def create_application(conn: sqlite3.Connection, job_id: int, notes: str = "") -
             "application",
             app_id,
             "application_drafted",
-            f"Created local draft for job {job_id}",
+            f"Created job-tailored draft for job {job_id}",
         )
+    save_cv_revision(
+        conn,
+        profile_id=int(profile["id"]),
+        job_id=job_id,
+        application_id=app_id,
+        title=f"{job['title']} - {job['company']}"[:160],
+        tailored_text=cv_draft,
+        sections=tailored_cv["sections"],
+        ats_audit=tailored_cv["ats_audit"],
+    )
     return get_application(conn, app_id)
+
+
+def prepare_application_pack(
+    conn: sqlite3.Connection,
+    job_id: int,
+    *,
+    notes: str = "",
+    stage: str = "ready_for_review",
+) -> dict[str, Any]:
+    """Adjust CV & cover letter to a job description and save both application and CV revision."""
+    job_row = conn.execute("SELECT * FROM jobs WHERE id = ?", (job_id,)).fetchone()
+    if job_row is None:
+        raise KeyError(f"Job {job_id} not found")
+    profile = get_profile(conn)
+    job = _job_row_to_dict(job_row)
+    pack = build_tailored_application_pack(profile, job)
+    tailored_cv = pack["tailored_cv"]
+    cv_draft = tailored_cv["tailored_text"]
+    cl_draft = pack["cover_letter"]
+
+    existing = conn.execute(
+        "SELECT id, stage FROM applications WHERE job_id = ? ORDER BY id DESC LIMIT 1",
+        (job_id,),
+    ).fetchone()
+    now = utc_now()
+    if existing is None:
+        with conn:
+            cur = conn.execute(
+                """
+                INSERT INTO applications (
+                    job_id, stage, cv_draft, cover_letter_draft, notes,
+                    confirmation_required, confirmed_by_user, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, 1, 0, ?, ?)
+                """,
+                (job_id, stage, cv_draft, cl_draft, notes, now, now),
+            )
+            app_id = int(cur.lastrowid)
+            record_event(
+                conn,
+                "application",
+                app_id,
+                "application_pack_prepared",
+                f"Prepared tailored CV and cover letter for job {job_id}",
+            )
+    else:
+        app_id = int(existing["id"])
+        next_stage = existing["stage"]
+        if next_stage == "draft" and stage == "ready_for_review":
+            next_stage = "ready_for_review"
+        with conn:
+            conn.execute(
+                """
+                UPDATE applications
+                SET stage = ?, cv_draft = ?, cover_letter_draft = ?,
+                    notes = CASE WHEN ? != '' THEN ? ELSE notes END,
+                    updated_at = ?
+                WHERE id = ?
+                """,
+                (next_stage, cv_draft, cl_draft, notes, notes, now, app_id),
+            )
+            record_event(
+                conn,
+                "application",
+                app_id,
+                "application_pack_refreshed",
+                f"Refreshed tailored CV and cover letter for job {job_id}",
+            )
+
+    revision = save_cv_revision(
+        conn,
+        profile_id=int(profile["id"]),
+        job_id=job_id,
+        application_id=app_id,
+        title=f"{job['title']} - {job['company']}"[:160],
+        tailored_text=cv_draft,
+        sections=tailored_cv["sections"],
+        ats_audit=tailored_cv["ats_audit"],
+    )
+    return {
+        "application": get_application(conn, app_id),
+        "cv_revision": revision,
+        "ats_audit": tailored_cv["ats_audit"],
+    }
 
 
 def get_application(conn: sqlite3.Connection, app_id: int) -> dict[str, Any]:
@@ -119,6 +199,11 @@ def get_application(conn: sqlite3.Connection, app_id: int) -> dict[str, Any]:
     ).fetchone()
     if row is None:
         raise KeyError(f"Application {app_id} not found")
+    rev_row = conn.execute(
+        "SELECT id FROM cv_revisions WHERE application_id = ? OR job_id = ? "
+        "ORDER BY (application_id = ?) DESC, id DESC LIMIT 1",
+        (app_id, row["job_id"], app_id),
+    ).fetchone()
     return {
         "id": row["id"],
         "job_id": row["job_id"],
@@ -128,6 +213,7 @@ def get_application(conn: sqlite3.Connection, app_id: int) -> dict[str, Any]:
         "stage": row["stage"],
         "cv_draft": row["cv_draft"],
         "cover_letter_draft": row["cover_letter_draft"],
+        "cv_revision_id": int(rev_row["id"]) if rev_row is not None else None,
         "notes": row["notes"],
         "follow_up_date": row["follow_up_date"] if "follow_up_date" in row.keys() else None,
         "response_notes": row["response_notes"] if "response_notes" in row.keys() else "",

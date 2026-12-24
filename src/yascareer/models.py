@@ -61,6 +61,39 @@ class CVRevisionUpdate(BaseModel):
     sections: dict[str, Any] | None = None
 
 
+class PreparePackRequest(BaseModel):
+    notes: str = ""
+    stage: str = "ready_for_review"
+
+
+class AutoApplyConfigUpdate(BaseModel):
+    enabled: bool | None = None
+    min_match_score: float | None = None
+    min_skill_match_percent: float | None = None
+    max_applications_per_run: int | None = None
+    require_work_model_match: bool | None = None
+    require_language_match: bool | None = None
+    require_location_match: bool | None = None
+    exclude_keywords: list[str] | None = None
+    auto_prepare_tailored_docs: bool | None = None
+
+
+class AutoApplyRunRequest(BaseModel):
+    min_match_score: float | None = None
+    min_skill_match_percent: float | None = None
+    max_applications_per_run: int | None = None
+    require_work_model_match: bool | None = None
+    require_language_match: bool | None = None
+    require_location_match: bool | None = None
+    exclude_keywords: list[str] | None = None
+
+
+class AutoApplyConfirmRequest(BaseModel):
+    confirmed_by_user: bool = False
+    confirmation_phrase: str = ""
+    item_ids: list[int] | None = None
+
+
 class SearchProfileCreate(BaseModel):
     name: str
     preset_key: str | None = None

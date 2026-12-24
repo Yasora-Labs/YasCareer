@@ -177,6 +177,11 @@ def score_job(
         verdict = "weak_match"
 
     ats = audit_cv_for_job(profile, job)
+    profile_coverage_pct = round(skill_ratio * 100.0, 1)
+    req_count = int(ats["required_skills_count"])
+    exact_skill_match_pct = (
+        ats["keyword_match_percent"] if req_count > 0 else profile_coverage_pct
+    )
 
     return {
         "score": final_score,
@@ -189,6 +194,11 @@ def score_job(
             "location": round(loc_ratio * 100, 1),
             "salary": round(salary_ratio * 100, 1),
         },
+        "skill_match_percent": exact_skill_match_pct,
+        "profile_skill_coverage_percent": profile_coverage_pct,
+        "must_have_match_percent": ats["must_have_match_percent"],
+        "matched_skills_count": ats["matched_skills_count"],
+        "required_skills_count": req_count,
         "matched_skills": matched_skills,
         "missing_skills": ats["missing_skills"],
         "missing_must_have": ats["missing_must_have"],
