@@ -578,6 +578,30 @@
 
         <!-- Applications view -->
         <section id="view-applications" class="view-panel">
+          <div class="panel glass-surface" id="analyticsPanel">
+            <div class="job-header">
+              <div>
+                <h2>Local Analytics &amp; Conversion Funnel</h2>
+                <p class="muted">Computed locally from your SQLite database: pipeline conversion, response rates by source &amp; country, and top missing skills across active roles.</p>
+              </div>
+              <div class="job-actions">
+                <button id="refreshAnalyticsBtn" class="btn-ghost" type="button">Refresh analytics</button>
+              </div>
+            </div>
+            <div id="analyticsFunnel" class="breakdown-grid"></div>
+            <div class="two-col">
+              <div class="sub-card">
+                <strong>By source &amp; response rate</strong>
+                <div id="analyticsBySource" class="cards-stack"></div>
+              </div>
+              <div class="sub-card">
+                <strong>By country &amp; top missing skills</strong>
+                <div id="analyticsByCountry" class="cards-stack"></div>
+                <div id="analyticsMissingSkills" class="job-meta"></div>
+              </div>
+            </div>
+          </div>
+
           <div class="panel glass-surface" id="autoApplyPanel">
             <div class="job-header">
               <div>

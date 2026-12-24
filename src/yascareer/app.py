@@ -29,6 +29,7 @@ from yascareer.adapters import (
     resolve_source_url,
     validate_source_connection,
 )
+from yascareer.analytics import build_analytics
 from yascareer.applications import (
     ConfirmationRequiredError,
     create_application,
@@ -345,6 +346,10 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
     @app.get("/api/stats")
     def stats() -> dict[str, int]:
         return get_dashboard_stats(app.state.db)
+
+    @app.get("/api/analytics")
+    def api_analytics() -> dict[str, Any]:
+        return build_analytics(app.state.db)
 
     @app.get("/api/settings")
     def api_get_settings() -> dict[str, Any]:
