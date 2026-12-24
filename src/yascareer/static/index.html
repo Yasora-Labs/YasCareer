@@ -124,7 +124,11 @@
               <option value="hybrid">Hybrid</option>
               <option value="onsite">On-site</option>
             </select>
-            <input id="filterCountry" type="text" placeholder="Country (e.g. DE)" aria-label="Country code" maxlength="10" />
+            <input id="filterCountry" type="text" placeholder="Country (e.g. DE, CH)" aria-label="Country code" maxlength="10" />
+            <select id="filterSort" aria-label="Sort jobs">
+              <option value="score">Best match</option>
+              <option value="opened_at">Newest opened</option>
+            </select>
             <label class="checkbox-label">
               <input id="filterShortlist" type="checkbox" />
               <span>Shortlisted</span>
@@ -258,14 +262,14 @@
         <section id="view-sources" class="view-panel">
           <div class="panel glass-surface" id="presetPacks">
             <h2>Source packs &amp; auto-stack setup</h2>
-            <p class="muted">Public feeds only, with polite per-site rate limits. Pick a country default or auto-configure feeds for your country and detected tech stack.</p>
+            <p class="muted">Public feeds only, with polite per-site rate limits. Dedicated Germany (DE), Switzerland (CH), Austria (AT), and international packs.</p>
             <div class="row-fields">
               <label class="field">
                 <span>Target country / region</span>
                 <select id="countryPackSelect">
-                  <option value="DE">Germany / DACH (DE)</option>
-                  <option value="AT">Austria / DACH (AT)</option>
-                  <option value="CH">Switzerland / DACH (CH)</option>
+                  <option value="DE">Germany (DE)</option>
+                  <option value="CH">Switzerland (CH)</option>
+                  <option value="AT">Austria (AT)</option>
                   <option value="UK">United Kingdom (UK)</option>
                   <option value="IE">Ireland (IE)</option>
                   <option value="US">United States (US)</option>
@@ -296,7 +300,7 @@
             <div class="row-fields">
               <label class="field">
                 <span>Alert subject (optional)</span>
-                <input id="alertSubject" type="text" placeholder="e.g. New Java / Python jobs in Germany" />
+                <input id="alertSubject" type="text" placeholder="e.g. New Java / Python jobs in Germany or Switzerland" />
               </label>
               <label class="field">
                 <span>Board hint</span>
@@ -341,17 +345,21 @@
 
           <form id="addSourceForm" class="panel glass-surface">
             <h2>Add authorized job source</h2>
-            <p class="muted">Supports public Arbeitnow, Remotive, Greenhouse, Lever, Personio, Ashby, SmartRecruiters, Workable, Bundesagentur, Adzuna, Jooble, RSS/Atom feeds, or manual local entries. Blocked domains are rejected.</p>
+            <p class="muted">Supports public Arbeitnow, Remotive, Jobicy, Himalayas, RemoteOK, The Muse, Greenhouse, Lever, Personio, Ashby, SmartRecruiters, Workable, Bundesagentur, Adzuna, Jooble, RSS/Atom feeds, or manual local entries. Blocked domains are rejected.</p>
             <div class="row-fields">
               <label class="field">
                 <span>Source name</span>
-                <input id="srcName" type="text" placeholder="e.g. Remotive Remote" required />
+                <input id="srcName" type="text" placeholder="e.g. SwissDevJobs RSS or Jobicy Switzerland" required />
               </label>
               <label class="field">
                 <span>Adapter type</span>
                 <select id="srcAdapter">
                   <option value="remotive">Remotive</option>
                   <option value="arbeitnow">Arbeitnow</option>
+                  <option value="jobicy">Jobicy (geo, e.g. germany, switzerland)</option>
+                  <option value="himalayas">Himalayas (country code, e.g. CH, DE)</option>
+                  <option value="remoteok">RemoteOK (global tech)</option>
+                  <option value="themuse">The Muse (location, e.g. Zurich, Switzerland)</option>
                   <option value="greenhouse">Greenhouse board</option>
                   <option value="lever">Lever company</option>
                   <option value="personio">Personio company</option>
@@ -369,8 +377,8 @@
             </div>
             <div class="row-fields">
               <label class="field">
-                <span id="srcConfigLabel">Feed URL (optional for default)</span>
-                <input id="srcConfigValue" type="text" placeholder="https://remotive.com/api/remote-jobs or company slug" />
+                <span id="srcConfigLabel">Feed URL / slug / geo / search term</span>
+                <input id="srcConfigValue" type="text" placeholder="URL, company slug, geo (germany/switzerland), or keyword" />
               </label>
               <label class="field">
                 <span>Rate limit (seconds)</span>
@@ -398,6 +406,57 @@
 
         <!-- Applications view -->
         <section id="view-applications" class="view-panel">
+          <div class="panel glass-surface" id="autoApplyPanel">
+            <div class="job-header">
+              <div>
+                <h2>Auto-Apply Mode (assisted batch preparation)</h2>
+                <p class="muted">Evaluates active jobs against your match &amp; skill thresholds, automatically tailors &amp; saves each job's CV and cover letter, and holds the batch for your explicit CONFIRM SEND approval.</p>
+              </div>
+            </div>
+            <form id="autoApplyConfigForm">
+              <div class="row-fields">
+                <label class="field">
+                  <span>Min overall match (%)</span>
+                  <input id="aaMinScore" type="number" min="0" max="100" step="1" value="70" />
+                </label>
+                <label class="field">
+                  <span>Min exact skill match (%)</span>
+                  <input id="aaMinSkills" type="number" min="0" max="100" step="1" value="60" />
+                </label>
+                <label class="field">
+                  <span>Max jobs per run</span>
+                  <input id="aaMaxPerRun" type="number" min="1" max="50" step="1" value="10" />
+                </label>
+              </div>
+              <div class="row-fields">
+                <label class="checkbox-label">
+                  <input id="aaReqWorkModel" type="checkbox" checked />
+                  <span>Require work-model match</span>
+                </label>
+                <label class="checkbox-label">
+                  <input id="aaReqLang" type="checkbox" checked />
+                  <span>Require language match</span>
+                </label>
+                <label class="checkbox-label">
+                  <input id="aaReqLoc" type="checkbox" checked />
+                  <span>Require location match</span>
+                </label>
+              </div>
+              <label class="field">
+                <span>Extra exclude keywords (comma-separated)</span>
+                <input id="aaExclude" type="text" placeholder="e.g. unpaid, internship, crypto" />
+              </label>
+              <div class="job-actions">
+                <button class="btn-ghost" type="submit">Save policy</button>
+                <button id="aaPreviewBtn" class="btn-secondary" type="button">Preview eligible jobs</button>
+                <button id="aaRunBtn" class="btn-primary" type="button">Run Auto-Apply (prepare tailored CVs &amp; letters)</button>
+              </div>
+            </form>
+            <div id="autoApplyStatus" class="status-line" aria-live="polite"></div>
+            <div id="autoApplyPreview" class="cards-stack"></div>
+            <div id="autoApplyRunsList" class="cards-stack"></div>
+          </div>
+
           <div class="panel glass-surface">
             <div class="job-header">
               <div>

@@ -22,8 +22,8 @@ from yascareer.regional_adapters import (
 
 def test_default_pack_for_country_mapping() -> None:
     assert default_pack_for_country("DE") == "germany"
-    assert default_pack_for_country("AT") == "germany"
-    assert default_pack_for_country("CH") == "germany"
+    assert default_pack_for_country("CH") == "switzerland"
+    assert default_pack_for_country("AT") == "austria"
     assert default_pack_for_country("UK") == "uk"
     assert default_pack_for_country("IE") == "uk"
     assert default_pack_for_country("US") == "us"
@@ -39,6 +39,7 @@ def test_default_pack_for_country_mapping() -> None:
     assert default_pack_for_country("JP") == "global_remote"
 
     assert _infer_country("Stockholm, Sweden") == "SE"
+    assert _infer_country("Zurich, Switzerland") == "CH"
     assert _infer_country("Toronto, Canada") == "CA"
     assert _infer_country("Warsaw, Poland") == "PL"
     assert _infer_country("Sydney, Australia") == "AU"
@@ -69,6 +70,15 @@ def test_country_pack_and_auto_stack_endpoint(tmp_path: Path) -> None:
         assert auto_de.status_code == 200
         de_names = [s["name"] for s in auto_de.json()["stack_sources"]]
         assert "Bundesagentur: Java (Auto stack)" in de_names
+
+        # Auto-configure for Switzerland creates a Jobicy Switzerland stack feed
+        auto_ch = client.post(
+            "/api/sources/presets/country",
+            json={"country": "CH", "include_global": False, "auto_stack": True},
+        )
+        assert auto_ch.status_code == 200
+        ch_names = [s["name"] for s in auto_ch.json()["stack_sources"]]
+        assert "Jobicy Switzerland: Java (Auto stack)" in ch_names
 
         # Auto-configure for Canada creates a Remotive stack feed
         auto_ca = client.post(
