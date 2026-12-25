@@ -476,6 +476,7 @@ def render_visual_cv_html(
         '  <meta name="viewport"\n'
         '    content="width=device-width, initial-scale=1, viewport-fit=cover" />\n'
         f"  <title>{html.escape(name)} — Visual CV</title>\n"
+        '  <link rel="icon" type="image/svg+xml" href="/static/icons/icon.svg" />\n'
         '  <link rel="stylesheet" href="/static/cv-print.css" />\n'
         "</head>\n"
         '<body class="cv-print-body">\n'
@@ -589,6 +590,7 @@ def render_visual_cover_letter_html(
         '  <meta name="viewport"\n'
         '    content="width=device-width, initial-scale=1, viewport-fit=cover" />\n'
         f"  <title>{html.escape(name)} — {html.escape(labels['cover_letter'])}</title>\n"
+        '  <link rel="icon" type="image/svg+xml" href="/static/icons/icon.svg" />\n'
         '  <link rel="stylesheet" href="/static/cv-print.css" />\n'
         "</head>\n"
         '<body class="cv-print-body">\n'

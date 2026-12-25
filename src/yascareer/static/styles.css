@@ -619,6 +619,20 @@ a.btn-ghost {
   .nav-item span[data-short]::after { content: attr(data-short); font-size: 11px; }
 }
 @media (max-width: 900px) {
+  body::after {
+    content: "";
+    position: fixed;
+    bottom: 0;
+    inset-inline: 0;
+    height: calc(36px + env(safe-area-inset-bottom));
+    background: linear-gradient(
+      to top,
+      var(--bg) calc(12px + env(safe-area-inset-bottom)),
+      transparent
+    );
+    z-index: 19;
+    pointer-events: none;
+  }
   .app-shell {
     padding: 72px 16px calc(104px + env(safe-area-inset-bottom));
   }
@@ -704,6 +718,7 @@ a.btn-ghost {
   }
 }
 @media print {
+  body::after,
   .sidebar,
   .topbar,
   .stats-grid,

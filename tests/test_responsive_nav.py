@@ -41,6 +41,8 @@ def test_small_screen_nav_is_bottom_bar():
     assert "position: fixed" in nav and "bottom: calc(12px" in nav  # floating, not edge-to-edge
     assert "border-radius: 999px" in nav and "backdrop-filter" in nav
     assert re.search(r"padding: 72px 16px calc\(104px", small)  # room for the pill
+    scrim = _block(small, "body::after {")
+    assert "position: fixed" in scrim and "bottom: 0" in scrim and "pointer-events: none" in scrim
 
 
 def test_layout_uses_logical_properties():
