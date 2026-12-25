@@ -262,26 +262,73 @@ def resolve_url(adapter_type: str, config: dict[str, Any], *, limit: int | None 
 def parse_bundesagentur_payload(
     payload: Any, config: dict[str, Any], limit: int = 50
 ) -> list[NormalizedJob]:
-    """Normalize a Jobsuche v4 search response (``stellenangebote``)."""
+    """Normalize a Jobsuche v6 (``ergebnisliste``) or legacy v4 (``stellenangebote``) response."""
     if not isinstance(payload, dict):
         raise FeedFormatError("Bundesagentur response has an unexpected shape")
     homeoffice = bool(config.get("homeoffice"))
+    raw_items = payload.get("ergebnisliste")
+    if raw_items is None:
+        raw_items = payload.get("stellenangebote")
+    if not isinstance(raw_items, list):
+        return []
     results: list[NormalizedJob] = []
-    for item in (payload.get("stellenangebote") or [])[:limit]:
-        refnr = str(item.get("refnr") or "").strip()
+    for item in raw_items[:limit]:
+        if not isinstance(item, dict):
+            continue
+        refnr = str(item.get("referenznummer") or item.get("refnr") or "").strip()
         if not refnr:
             continue
-        title = str(item.get("titel") or item.get("beruf") or "Untitled").strip()
-        employer = str(item.get("arbeitgeber") or "Unknown").strip()
+        title = str(
+            item.get("stellenangebotsTitel")
+            or item.get("titel")
+            or item.get("hauptberuf")
+            or item.get("beruf")
+            or "Untitled"
+        ).strip()
+        employer = str(item.get("firma") or item.get("arbeitgeber") or "Unknown").strip()
         place = item.get("arbeitsort") or {}
+        if not isinstance(place, dict) or not place:
+            locs = item.get("stellenlokationen") or []
+            if isinstance(locs, list) and locs and isinstance(locs[0], dict):
+                addr = locs[0].get("adresse")
+                if isinstance(addr, dict):
+                    place = addr
         city = str(place.get("ort") or "").strip() if isinstance(place, dict) else ""
         region = str(place.get("region") or "").strip() if isinstance(place, dict) else ""
         location = ", ".join(part for part in (city, region) if part)
-        profession = str(item.get("beruf") or "").strip()
-        description = f"{title}. {profession}".strip(" .") if profession != title else title
+        profession = str(item.get("hauptberuf") or item.get("beruf") or "").strip()
+        raw_roles = item.get("alleBerufe")
+        if not isinstance(raw_roles, list):
+            raw_roles = item.get("weitereBerufe")
+        all_roles = (
+            [str(r).strip() for r in raw_roles if str(r).strip()]
+            if isinstance(raw_roles, list)
+            else []
+        )
+        desc_parts = [title]
+        if profession and profession != title:
+            desc_parts.append(profession)
+        for role in all_roles:
+            if role not in desc_parts:
+                desc_parts.append(role)
+        description = ". ".join(desc_parts).strip(" .")
         work_model = _infer_work_model(None, location, title)
         if work_model == "unknown" and homeoffice:
             work_model = "hybrid"
+        pub_window = item.get("veroeffentlichungszeitraum") or {}
+        posted_raw = (
+            item.get("datumErsteVeroeffentlichung")
+            or (pub_window.get("von") if isinstance(pub_window, dict) else None)
+            or item.get("aktuelleVeroeffentlichungsdatum")
+            or item.get("aenderungsdatum")
+            or item.get("eintrittsdatum")
+            or ""
+        )
+        reqs: list[str] = []
+        for raw_req in [profession, *all_roles]:
+            norm_req = raw_req.lower()
+            if norm_req and norm_req not in reqs:
+                reqs.append(norm_req)
         results.append(
             _build_job(
                 external_id=refnr,
@@ -291,13 +338,10 @@ def parse_bundesagentur_payload(
                 location=location,
                 description=description,
                 work_model=work_model,
-                posted_at=str(
-                    item.get("aktuelleVeroeffentlichungsdatum") or item.get("eintrittsdatum") or ""
-                )
-                or None,
+                posted_at=str(posted_raw) or None,
                 country="DE",
                 languages=["de"],
-                requirements=[profession.lower()] if profession else [],
+                requirements=reqs,
             )
         )
     return results

@@ -56,7 +56,7 @@ async def test_bundesagentur_request_has_public_key_and_filters() -> None:
 
     req = seen[0]
     assert req.url.host == "rest.arbeitsagentur.de"
-    assert req.url.path == "/jobboerse/jobsuche-service/pc/v4/jobs"
+    assert req.url.path == "/jobboerse/jobsuche-service/pc/v6/jobs"
     assert req.headers["x-api-key"] == "jobboerse-jobsuche"
     q = dict(req.url.params)
     assert q["was"] == "Python" and q["wo"] == "Berlin" and q["umkreis"] == "25"
