@@ -122,6 +122,39 @@ def test_adapter_normalization_and_dedupe(tmp_path: Path) -> None:
         assert len(all_rows) == 2
 
 
+def test_search_jobs_matches_requirements_json_skill(tmp_path: Path) -> None:
+    from yascareer.adapters import NormalizedJob
+
+    with db_session(tmp_path / "req_search.db") as conn:
+        upsert_jobs(
+            conn,
+            1,
+            [
+                NormalizedJob(
+                    external_id="req-1",
+                    canonical_url="https://example.invalid/jobs/req-1",
+                    dedupe_key="example|req-1|remote",
+                    title="Backend Engineer",
+                    company="Example GmbH",
+                    location="Berlin, Germany",
+                    country="DE",
+                    work_model="remote",
+                    travel_required=0,
+                    languages=["en"],
+                    seniority="senior",
+                    salary_min=None,
+                    salary_max=None,
+                    salary_currency=None,
+                    description="General backend services role.",
+                    requirements=["terraform", "python"],
+                    posted_at="2026-12-21",
+                )
+            ],
+        )
+        assert len(search_jobs(conn, query="terraform")) == 1
+        assert search_jobs(conn, query="kubernetes") == []
+
+
 def test_api_routes_and_cv_import(tmp_path: Path) -> None:
     app = create_app(tmp_path / "api.db")
     with TestClient(app) as client:

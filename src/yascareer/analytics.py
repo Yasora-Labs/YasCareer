@@ -126,6 +126,7 @@ def build_analytics(conn: sqlite3.Connection) -> dict[str, Any]:
                     missing_shortlisted[sk] += 1
 
     applied = len(app_rows)
+    drafts = 0
     confirmed_sent = 0
     interviewing = 0
     offers = 0
@@ -150,6 +151,8 @@ def build_analytics(conn: sqlite3.Connection) -> dict[str, Any]:
 
         if is_sent:
             confirmed_sent += 1
+        elif stage in ("draft", "ready_for_review"):
+            drafts += 1
         if has_iv:
             interviewing += 1
         if is_offer:
@@ -205,13 +208,16 @@ def build_analytics(conn: sqlite3.Connection) -> dict[str, Any]:
             "discovered": discovered,
             "active": active,
             "shortlisted": shortlisted,
+            "drafts": drafts,
             "applied": applied,
             "confirmed_sent": confirmed_sent,
             "interviewing": interviewing,
             "offers": offers,
             "rejected": rejected,
             "shortlist_rate": _pct(shortlisted, discovered),
+            "draft_rate": _pct(drafts, discovered),
             "apply_rate": _pct(applied, discovered),
+            "confirmed_sent_rate": _pct(confirmed_sent, discovered),
             "interview_rate": _pct(interviewing, applied),
             "offer_rate": _pct(offers, applied),
         },

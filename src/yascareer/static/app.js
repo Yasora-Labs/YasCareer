@@ -359,8 +359,8 @@ async function loadAnalytics() {
     const stages = [
       ["Discovered", f.discovered || 0, 100],
       ["Shortlisted", f.shortlisted || 0, f.shortlist_rate || 0],
-      ["Applied", f.applied || 0, f.apply_rate || 0],
-      ["Confirmed Sent", f.confirmed_sent || 0, Math.round(((f.confirmed_sent || 0) / base) * 100)],
+      ["Drafts / Ready", f.drafts ?? 0, f.draft_rate ?? 0],
+      ["Confirmed Sent", f.confirmed_sent || 0, f.confirmed_sent_rate ?? Math.round(((f.confirmed_sent || 0) / base) * 100)],
       ["Interviewing", f.interviewing || 0, f.interview_rate || 0],
       ["Offers", f.offers || 0, f.offer_rate || 0],
     ];
@@ -536,7 +536,7 @@ function openJobDialog(job) {
 
   if (job.score_breakdown && typeof job.score_breakdown === "object") {
     const bdTitle = document.createElement("strong");
-    const skillInfo = formatSkillMatch(job.score_breakdown);
+    const skillInfo = formatSkillMatch(job.score_breakdown).replace(/^Skills /, "Required skills ");
     const mustPct =
       job.score_breakdown.must_have_match_percent !== undefined
         ? ` · Core requirements ${job.score_breakdown.must_have_match_percent}%`
@@ -562,7 +562,9 @@ function openJobDialog(job) {
     if (job.score_breakdown.normalized_salary) {
       const p = document.createElement("span");
       p.className = "pill pill-ok";
-      p.textContent = `~${job.score_breakdown.normalized_salary} ${job.score_breakdown.normalized_currency || "EUR"}`;
+      const amt = Number(job.score_breakdown.normalized_salary).toLocaleString("en-US");
+      p.textContent = `Est. ~${amt} ${job.score_breakdown.normalized_currency || "EUR"}`;
+      p.title = "Normalized salary estimate from listing (upper bound when a range is given).";
       extraPills.appendChild(p);
     }
     if (extraPills.childNodes.length) bodyEl.appendChild(extraPills);
@@ -576,7 +578,13 @@ function openJobDialog(job) {
       const head = document.createElement("div");
       head.className = "breakdown-head";
       const label = document.createElement("span");
-      label.textContent = key.replace(/_/g, " ");
+      if (key === "skills") {
+        label.textContent = "profile skills";
+        label.title =
+          "Share of your profile skills found in this role (header Required skills % measures job requirements matched).";
+      } else {
+        label.textContent = key.replace(/_/g, " ");
+      }
       const detail = document.createElement("strong");
       if (typeof val === "number") {
         detail.textContent = `${val}%`;

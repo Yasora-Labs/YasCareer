@@ -417,9 +417,9 @@ def build_tailored_cover_letter(
     work_model = str(job.get("work_model") or "").strip()
     fit_bits: list[str] = []
     if work_model and work_model != "unknown":
-        fit_bits.append(f"work setup ({work_model})")
+        fit_bits.append(f"{work_model} work setup")
     if location:
-        fit_bits.append(f"location ({location})")
+        fit_bits.append(f"location in {location}")
     fit_note = (
         f" Your role's {' and '.join(fit_bits)} fits my availability well." if fit_bits else ""
     )
