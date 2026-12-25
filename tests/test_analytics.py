@@ -98,6 +98,13 @@ def test_analytics_empty_and_populated_funnel(tmp_path: Path) -> None:
         app_ch = client.post(f"/api/jobs/{ch_job['id']}/prepare-pack", json={}).json()[
             "application"
         ]
+        # Drafts must count separately from confirmed_sent before submission
+        pre_f = client.get("/api/analytics").json()["funnel"]
+        assert pre_f["drafts"] == 2
+        assert pre_f["draft_rate"] == 100.0
+        assert pre_f["confirmed_sent"] == 0
+        assert pre_f["confirmed_sent_rate"] == 0.0
+
         client.post(
             f"/api/applications/{app_de['id']}/submit",
             json={"confirmed_by_user": True, "confirmation_phrase": "CONFIRM SEND"},
@@ -113,7 +120,10 @@ def test_analytics_empty_and_populated_funnel(tmp_path: Path) -> None:
         assert f["discovered"] == 2
         assert f["active"] == 2
         assert f["shortlisted"] == 1
+        assert f["drafts"] == 0
         assert f["applied"] == 2
+        assert f["confirmed_sent"] == 2
+        assert f["confirmed_sent_rate"] == 100.0
         assert f["interviewing"] == 2
         assert f["offers"] == 1
         assert f["interview_rate"] == 100.0

@@ -197,6 +197,7 @@ def test_cv_studio_api_photo_design_exports_and_backup(tmp_path: Path) -> None:
         # Profile Visual A4 HTML export includes photo, theme, font, density, and German headings
         vis_prof = client.get("/api/profile/export.visual.html")
         assert vis_prof.status_code == 200
+        assert 'href="/static/icons/icon.svg"' in vis_prof.text
         assert "Elena Muster" in vis_prof.text
         assert "cv-accent-burgundy" in vis_prof.text
         assert "cv-font-humanist" in vis_prof.text
@@ -222,6 +223,7 @@ def test_cv_studio_api_photo_design_exports_and_backup(tmp_path: Path) -> None:
 
         vis_letter = client.get(f"/api/applications/{app_id}/cover-letter.visual.html")
         assert vis_letter.status_code == 200
+        assert 'href="/static/icons/icon.svg"' in vis_letter.text
         assert "cv-letter-sheet" in vis_letter.text
         assert "cv-accent-burgundy" in vis_letter.text
         assert "Elena Muster" in vis_letter.text

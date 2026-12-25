@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import sqlite3
 from pathlib import Path
 
@@ -106,6 +107,15 @@ def load_synthetic_demo(db_path: str | Path | None = None) -> dict[str, int]:
         return load_synthetic_demo_into_conn(conn)
 
 
-if __name__ == "__main__":
+def main(argv: list[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(
+        prog="python -m yascareer.demo",
+        description="Populate the YasCareer SQLite database with synthetic demo profile and jobs.",
+    )
+    parser.parse_args(argv)
     summary = load_synthetic_demo()
     print(f"Loaded synthetic demo: {summary}")
+
+
+if __name__ == "__main__":
+    main()

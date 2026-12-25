@@ -46,11 +46,19 @@ def dismiss_job(
             (job_id, dedupe_key),
         )
         if block_company and company_norm:
-            conn.execute(
-                "UPDATE jobs SET posting_status = 'dismissed' "
-                "WHERE posting_status = 'active' AND LOWER(company) LIKE ?",
-                (f"%{company_norm.split()[0]}%",),
-            )
+            active_rows = conn.execute(
+                "SELECT id, company FROM jobs WHERE posting_status = 'active'"
+            ).fetchall()
+            to_dismiss = [
+                (int(r["id"]),)
+                for r in active_rows
+                if normalize_company(str(r["company"] or "")) == company_norm
+            ]
+            if to_dismiss:
+                conn.executemany(
+                    "UPDATE jobs SET posting_status = 'dismissed' WHERE id = ?",
+                    to_dismiss,
+                )
         record_event(
             conn,
             "job",

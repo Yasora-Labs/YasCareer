@@ -4,12 +4,14 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
 from fastapi.testclient import TestClient
 
 from yascareer.adapters import BlockedSourceError, canonicalize_url
 from yascareer.app import create_app
 from yascareer.db import connect, redact_sensitive, run_migrations
 from yascareer.demo import load_synthetic_demo
+from yascareer.demo import main as demo_main
 from yascareer.scoring import score_job
 
 
@@ -72,6 +74,16 @@ def test_adjustable_weights_scoring() -> None:
     skill_heavy = score_job(job, profile, weights={"skills": 0.9, "work_model": 0.1})
     work_heavy = score_job(job, profile, weights={"skills": 0.05, "work_model": 0.95})
     assert work_heavy["score"] > skill_heavy["score"]
+
+
+def test_demo_cli_help_does_not_touch_db(monkeypatch: pytest.MonkeyPatch) -> None:
+    def _boom() -> dict[str, int]:
+        raise AssertionError("load_synthetic_demo should not run for --help")
+
+    monkeypatch.setattr("yascareer.demo.load_synthetic_demo", _boom)
+    with pytest.raises(SystemExit) as exc:
+        demo_main(["--help"])
+    assert exc.value.code == 0
 
 
 def test_synthetic_demo_filtering_and_expiry(tmp_path: Path) -> None:

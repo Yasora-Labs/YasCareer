@@ -527,9 +527,10 @@ def search_jobs(
     if query.strip():
         like = f"%{query.strip()}%"
         clauses.append(
-            "(j.title LIKE ? OR j.company LIKE ? OR j.description LIKE ? OR j.location LIKE ?)"
+            "(j.title LIKE ? OR j.company LIKE ? OR j.description LIKE ? "
+            "OR j.location LIKE ? OR j.requirements_json LIKE ?)"
         )
-        params.extend([like, like, like, like])
+        params.extend([like, like, like, like, like])
 
     where = ("WHERE " + " AND ".join(clauses)) if clauses else ""
     if sort == "opened_at":

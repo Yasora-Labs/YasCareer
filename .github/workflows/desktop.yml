@@ -13,7 +13,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {os: macos-latest, key: macos-arm64}
+          # Pin arm64 to macos-15 (matches macos-15-intel); macos-latest (macos-26) hit runner capacity limits.
+          - {os: macos-15, key: macos-arm64}
           - {os: macos-15-intel, key: macos-x64}
           - {os: windows-latest, key: windows-x64}
           - {os: ubuntu-22.04, key: linux-x64}

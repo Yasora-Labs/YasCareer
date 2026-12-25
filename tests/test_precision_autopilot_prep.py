@@ -177,7 +177,70 @@ def test_api_autopilot_notifications_dismiss_pdf_and_interview_prep(tmp_path: Pa
         assert bd["years_experience"] == 5
         assert bd["normalized_salary"] is not None
 
-        # Dismiss & block company
+        # Dismiss & block company (must match normalized company name, not substring)
+        upsert_jobs(
+            client.app.state.db,
+            1,
+            [
+                NormalizedJob(
+                    external_id="ai-labs",
+                    canonical_url="https://example.org/jobs/ai-labs",
+                    dedupe_key="ailabs|eng|remote",
+                    title="Junior Eng",
+                    company="AI Labs GmbH",
+                    location="Berlin, Germany",
+                    country="DE",
+                    work_model="remote",
+                    travel_required=0,
+                    languages=["en"],
+                    seniority="junior",
+                    salary_min=None,
+                    salary_max=None,
+                    salary_currency=None,
+                    description="Role at AI Labs.",
+                    requirements=[],
+                    posted_at="2026-12-22T08:00:00Z",
+                ),
+                NormalizedJob(
+                    external_id="mail-1",
+                    canonical_url="https://example.org/jobs/mail-1",
+                    dedupe_key="mailchimp|eng|remote",
+                    title="Senior Backend Engineer",
+                    company="MailCorp AG",
+                    location="Zurich, Switzerland",
+                    country="CH",
+                    work_model="remote",
+                    travel_required=0,
+                    languages=["en"],
+                    seniority="senior",
+                    salary_min=None,
+                    salary_max=None,
+                    salary_currency=None,
+                    description="Contains 'ai' substring but is a different company.",
+                    requirements=[],
+                    posted_at="2026-12-22T09:00:00Z",
+                ),
+            ],
+        )
+        jobs_after = client.get("/api/jobs").json()
+        ai_labs_job = next(j for j in jobs_after if j["company"] == "AI Labs GmbH")
+        assert any(j["company"] == "MailCorp AG" for j in jobs_after)
+        assert (
+            client.post(
+                f"/api/jobs/{ai_labs_job['id']}/dismiss",
+                json={"reason": "wrong_role", "block_company": True},
+            ).status_code
+            == 200
+        )
+        assert is_company_blocked(client.app.state.db, "AI Labs GmbH") is True
+        assert is_company_blocked(client.app.state.db, "MailCorp AG") is False
+        active_companies = {
+            j["company"] for j in client.get("/api/jobs?status=active").json()
+        }
+        assert "MailCorp AG" in active_companies
+        assert "AI Labs GmbH" not in active_companies
+        assert client.delete("/api/blocked-companies/ai%20labs").status_code == 200
+
         dis = client.post(
             f"/api/jobs/{spam_job['id']}/dismiss",
             json={"reason": "wrong_role", "block_company": True},
