@@ -3128,4 +3128,20 @@ async function initInbox() {
   setInterval(poll, 4000);
   window.addEventListener("focus", poll);
 }
+function isEmbeddedWebView() {
+  return (
+    Boolean(window.Capacitor) ||
+    Boolean(window.navigator.standalone) ||
+    /; wv\)/i.test(navigator.userAgent) ||
+    (/iPhone|iPad|iPod/i.test(navigator.userAgent) && !/Safari\//i.test(navigator.userAgent))
+  );
+}
+// Embedded WKWebView/Android WebView ignores target="_blank" without a popup delegate.
+document.addEventListener("click", (ev) => {
+  const link = ev.target.closest('a[target="_blank"][href^="/api/"]');
+  if (link && isEmbeddedWebView()) {
+    ev.preventDefault();
+    window.location.href = link.href;
+  }
+});
 document.addEventListener("DOMContentLoaded", () => { initRating().catch(() => {}); initInbox(); });

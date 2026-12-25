@@ -59,5 +59,5 @@ def test_ui_never_mentions_text_direction():
 def test_longest_tab_label_has_short_form_on_narrow_phones():
     html = (STATIC / "index.html").read_text()
     assert 'aria-label="Applications"' in html and 'data-short="Apps"' in html
-    narrow = _block(CSS, "@media (max-width: 400px)")
+    narrow = _block(CSS, "@media (max-width: 430px)")
     assert "attr(data-short)" in narrow

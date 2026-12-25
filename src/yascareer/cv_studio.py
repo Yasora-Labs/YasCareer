@@ -473,11 +473,14 @@ def render_visual_cv_html(
         f'<html lang="{html.escape(doc_lang)}">\n'
         "<head>\n"
         '  <meta charset="utf-8" />\n'
-        '  <meta name="viewport" content="width=device-width, initial-scale=1" />\n'
+        '  <meta name="viewport"\n'
+        '    content="width=device-width, initial-scale=1, viewport-fit=cover" />\n'
         f"  <title>{html.escape(name)} — Visual CV</title>\n"
         '  <link rel="stylesheet" href="/static/cv-print.css" />\n'
         "</head>\n"
         '<body class="cv-print-body">\n'
+        '  <nav class="cv-back-bar no-print">'
+        '<a class="cv-back-link" href="/">← Back to YasCareer</a></nav>\n'
         f'  <article class="{sheet_classes}">\n'
         '    <header class="cv-header">\n'
         f"      {photo_html}\n"
@@ -583,11 +586,14 @@ def render_visual_cover_letter_html(
         f'<html lang="{html.escape(doc_lang)}">\n'
         "<head>\n"
         '  <meta charset="utf-8" />\n'
-        '  <meta name="viewport" content="width=device-width, initial-scale=1" />\n'
+        '  <meta name="viewport"\n'
+        '    content="width=device-width, initial-scale=1, viewport-fit=cover" />\n'
         f"  <title>{html.escape(name)} — {html.escape(labels['cover_letter'])}</title>\n"
         '  <link rel="stylesheet" href="/static/cv-print.css" />\n'
         "</head>\n"
         '<body class="cv-print-body">\n'
+        '  <nav class="cv-back-bar no-print">'
+        '<a class="cv-back-link" href="/">← Back to YasCareer</a></nav>\n'
         f'  <article class="{sheet_classes}">\n'
         '    <header class="cv-header">\n'
         f"      {photo_html}\n"
