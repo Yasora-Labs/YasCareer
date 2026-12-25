@@ -1627,7 +1627,7 @@ async function loadPresetPacks() {
     box.append(head);
     for (const p of pack.presets) {
       const line = document.createElement("label");
-      line.className = "field";
+      line.className = "field pack-preset-line";
       const cb = document.createElement("input");
       cb.type = "checkbox";
       cb.checked = p.enabled;
