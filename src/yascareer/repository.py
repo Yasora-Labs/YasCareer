@@ -7,7 +7,12 @@ import sqlite3
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from yascareer.adapters import NormalizedJob, adapter_priority, normalize_posted_at
+from yascareer.adapters import (
+    NormalizedJob,
+    adapter_priority,
+    normalize_country,
+    normalize_posted_at,
+)
 from yascareer.cv_parser import detect_primary_stacks
 from yascareer.db import redact_sensitive, utc_now
 
@@ -517,15 +522,17 @@ def search_jobs(
     if work_model:
         clauses.append("j.work_model = ?")
         params.append(work_model)
-    if country:
+    norm_country = normalize_country(country)
+    if norm_country:
         clauses.append("(UPPER(j.country) = UPPER(?) OR j.country = 'GLOBAL')")
-        params.append(country)
+        params.append(norm_country)
     if saved_only:
         clauses.append("j.saved = 1")
     if shortlisted_only:
         clauses.append("j.shortlisted = 1")
-    if query.strip():
-        like = f"%{query.strip()}%"
+    terms = [t for t in query.strip().split() if t]
+    for term in terms[:8]:
+        like = f"%{term}%"
         clauses.append(
             "(j.title LIKE ? OR j.company LIKE ? OR j.description LIKE ? "
             "OR j.location LIKE ? OR j.requirements_json LIKE ?)"

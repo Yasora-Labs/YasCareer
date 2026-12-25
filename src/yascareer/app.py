@@ -132,6 +132,7 @@ from yascareer.models import (
     InterviewPrepRequest,
     InterviewUpdate,
     JobAlertImportRequest,
+    LiveSearchRequest,
     PreparePackRequest,
     PresetToggle,
     ProfileUpdate,
@@ -176,7 +177,7 @@ from yascareer.repository import (
     update_profile,
     upsert_jobs,
 )
-from yascareer.source_sync import mark_source_failure, sync_source
+from yascareer.source_sync import live_search_jobs, mark_source_failure, sync_source
 from yascareer.worker import QueueWorker
 
 STATIC_DIR = Path(__file__).parent / "static"
@@ -1327,6 +1328,59 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             limit=limit,
             offset=offset,
         )
+
+    @app.post("/api/jobs/live-search")
+    async def api_live_search_jobs(payload: LiveSearchRequest) -> dict[str, Any]:
+        conn = app.state.db
+        try:
+            summary = await live_search_jobs(
+                conn,
+                query=payload.query,
+                country=payload.country,
+                work_model=payload.work_model,
+                limit=payload.limit,
+                client=app.state.source_http_client,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+        if summary["added"] or summary["updated"]:
+            app.state.worker._score_all_active()
+
+        server_urls = summary.pop("server_matched_urls", [])
+        jobs = search_jobs(
+            conn,
+            query=summary["query"],
+            work_model=summary["work_model"],
+            country=summary["country"],
+            limit=payload.limit,
+        )
+        # Bundesagentur matches `was=` against the full remote posting, while its list
+        # response only includes title/profession; keep those returned rows visible.
+        if server_urls:
+            seen_ids = {j["id"] for j in jobs}
+            placeholders = ",".join("?" for _ in server_urls)
+            extra_rows = conn.execute(
+                f"""
+                SELECT j.*, s.name AS source_name
+                FROM jobs j
+                LEFT JOIN sources s ON s.id = j.source_id
+                WHERE j.canonical_url IN ({placeholders})
+                  AND j.posting_status = 'active'
+                  AND j.duplicate_of_id IS NULL
+                ORDER BY COALESCE(j.score, -1) DESC, j.id DESC
+                """,
+                server_urls,
+            ).fetchall()
+            for row in extra_rows:
+                item = _row_to_job(row)
+                if item["id"] not in seen_ids:
+                    jobs.append(item)
+                    seen_ids.add(item["id"])
+            jobs.sort(key=lambda j: (j["score"] if j["score"] is not None else -1), reverse=True)
+            jobs = jobs[: payload.limit]
+
+        return {**summary, "jobs": jobs}
 
     @app.post("/api/jobs/import-alerts")
     def api_import_job_alerts(payload: JobAlertImportRequest) -> dict[str, Any]:

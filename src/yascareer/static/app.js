@@ -799,65 +799,29 @@ async function loadDigest() {
   }
 }
 
-async function loadJobs() {
-  const list = document.getElementById("jobsList");
-  list.setAttribute("aria-busy", "true");
-  setStatus("jobsStatus", "Loading jobs...");
+function renderJobCards(list, jobs) {
+  list.innerHTML = "";
+  for (const job of jobs) {
+    const card = document.createElement("article");
+    card.className = "job-card glass-surface";
+    const salaryText = job.salary_min
+      ? `${job.salary_min} ${job.salary_currency || ""}`
+      : "Salary undisclosed";
+    const hasScore = job.score !== null && job.score !== undefined;
+    const scoreText = hasScore ? `Match ${Math.round(job.score)}%` : "Unscored";
+    const tier = hasScore ? scoreTier(job.score, job.score_breakdown?.verdict) : "";
+    const scoreClass = tier ? `pill pill-${tier}` : "pill";
+    const dotClass = tier && tier !== "ok" ? `dot dot-${tier}` : "dot";
+    const skillLabel = formatSkillMatch(job.score_breakdown);
+    const skillPctNum = Number(job.score_breakdown?.skill_match_percent ?? 0);
+    const skillClass = skillPctNum >= 70 ? "pill pill-accent" : "pill";
+    const skillBadge = skillLabel ? `<span class="${skillClass}">${esc(skillLabel)}</span>` : "";
+    const openedBadge = `<span class="pill">${esc(formatOpenedAt(job.opened_at, job.opened_at_source))}</span>`;
+    const dupBadge = job.duplicate_of_id
+      ? `<span class="pill">Duplicate of #${esc(job.duplicate_of_id)}</span>`
+      : "";
 
-  const q = document.getElementById("searchQuery").value.trim();
-  const wm = document.getElementById("filterWorkModel").value;
-  const country = document.getElementById("filterCountry").value.trim();
-  const sort = document.getElementById("filterSort")?.value || "score";
-  const shortlisted = document.getElementById("filterShortlist").checked;
-  const includeDup = document.getElementById("filterDuplicates").checked;
-
-  const params = new URLSearchParams({
-    query: q,
-    work_model: wm,
-    country,
-    sort,
-    shortlisted_only: String(shortlisted),
-    include_duplicates: String(includeDup),
-  });
-
-  try {
-    const jobs = await api(`/api/jobs?${params.toString()}`);
-    list.innerHTML = "";
-
-    if (!jobs.length) {
-      const filtered = Boolean(q || wm || country || shortlisted || includeDup);
-      const total = state.stats?.total_jobs || 0;
-      setStatus(
-        "jobsStatus",
-        filtered && total > 0
-          ? `No jobs match the current filters (${total} jobs are stored). Clear the filters to see them.`
-          : "No jobs in the local database yet. Load the synthetic demo or sync an authorized feed."
-      );
-      return;
-    }
-    setStatus("jobsStatus", `Showing ${jobs.length} jobs`);
-
-    for (const job of jobs) {
-      const card = document.createElement("article");
-      card.className = "job-card glass-surface";
-      const salaryText = job.salary_min
-        ? `${job.salary_min} ${job.salary_currency || ""}`
-        : "Salary undisclosed";
-      const hasScore = job.score !== null && job.score !== undefined;
-      const scoreText = hasScore ? `Match ${Math.round(job.score)}%` : "Unscored";
-      const tier = hasScore ? scoreTier(job.score, job.score_breakdown?.verdict) : "";
-      const scoreClass = tier ? `pill pill-${tier}` : "pill";
-      const dotClass = tier && tier !== "ok" ? `dot dot-${tier}` : "dot";
-      const skillLabel = formatSkillMatch(job.score_breakdown);
-      const skillPctNum = Number(job.score_breakdown?.skill_match_percent ?? 0);
-      const skillClass = skillPctNum >= 70 ? "pill pill-accent" : "pill";
-      const skillBadge = skillLabel ? `<span class="${skillClass}">${esc(skillLabel)}</span>` : "";
-      const openedBadge = `<span class="pill">${esc(formatOpenedAt(job.opened_at, job.opened_at_source))}</span>`;
-      const dupBadge = job.duplicate_of_id
-        ? `<span class="pill">Duplicate of #${esc(job.duplicate_of_id)}</span>`
-        : "";
-
-      card.innerHTML = `
+    card.innerHTML = `
         <div class="job-header">
           <div>
             <h3 class="job-title"></h3>
@@ -883,49 +847,222 @@ async function loadJobs() {
           <a class="btn-ghost" href="${safeHref(job.canonical_url)}" target="_blank" rel="noopener noreferrer">Open source</a>
         </div>
       `;
-      card.querySelector(".job-title").textContent = job.title;
-      const metaSpans = card.querySelectorAll(".job-meta > span");
-      metaSpans[0].textContent = `${job.company} · ${job.location || "Location unspecified"}`;
-      metaSpans[1].textContent = job.work_model;
-      metaSpans[2].textContent = job.source_name || "Local";
+    card.querySelector(".job-title").textContent = job.title;
+    const metaSpans = card.querySelectorAll(".job-meta > span");
+    metaSpans[0].textContent = `${job.company} · ${job.location || "Location unspecified"}`;
+    metaSpans[1].textContent = job.work_model;
+    metaSpans[2].textContent = job.source_name || "Local";
 
-      card.querySelector('[data-action="details"]').addEventListener("click", () => {
-        openJobDialog(job);
+    card.querySelector('[data-action="details"]').addEventListener("click", () => {
+      openJobDialog(job);
+    });
+    card.querySelector('[data-action="interview-prep"]').addEventListener("click", () => {
+      openInterviewPrepDialog(job.id);
+    });
+    card.querySelector('[data-action="shortlist"]').addEventListener("click", async () => {
+      await api(`/api/jobs/${job.id}/shortlist?shortlisted=${!job.shortlisted}`, { method: "POST" });
+      await Promise.all([loadJobs(), refreshStats()]);
+    });
+    card.querySelector('[data-action="draft"]').addEventListener("click", async () => {
+      await api(`/api/jobs/${job.id}/prepare-pack`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({}),
       });
-      card.querySelector('[data-action="interview-prep"]').addEventListener("click", () => {
-        openInterviewPrepDialog(job.id);
+      await Promise.all([loadApplications(), loadAnalytics(), loadCvRevisions(), refreshStats(), loadNotifications()]);
+      switchView("applications");
+    });
+    card.querySelector('[data-action="dismiss"]').addEventListener("click", async () => {
+      await api(`/api/jobs/${job.id}/dismiss`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ reason: "not_relevant", block_company: false }),
       });
-      card.querySelector('[data-action="shortlist"]').addEventListener("click", async () => {
-        await api(`/api/jobs/${job.id}/shortlist?shortlisted=${!job.shortlisted}`, { method: "POST" });
-        await Promise.all([loadJobs(), refreshStats()]);
+      await Promise.all([loadJobs(), refreshStats()]);
+    });
+    card.querySelector('[data-action="block-company"]').addEventListener("click", async () => {
+      await api(`/api/jobs/${job.id}/dismiss`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ reason: "blocked_company", block_company: true }),
       });
-      card.querySelector('[data-action="draft"]').addEventListener("click", async () => {
-        await api(`/api/jobs/${job.id}/prepare-pack`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({}),
-        });
-        await Promise.all([loadApplications(), loadAnalytics(), loadCvRevisions(), refreshStats(), loadNotifications()]);
-        switchView("applications");
-      });
-      card.querySelector('[data-action="dismiss"]').addEventListener("click", async () => {
-        await api(`/api/jobs/${job.id}/dismiss`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ reason: "not_relevant", block_company: false }),
-        });
-        await Promise.all([loadJobs(), refreshStats()]);
-      });
-      card.querySelector('[data-action="block-company"]').addEventListener("click", async () => {
-        await api(`/api/jobs/${job.id}/dismiss`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ reason: "blocked_company", block_company: true }),
-        });
-        await Promise.all([loadJobs(), refreshStats(), loadBlockedCompanies()]);
-      });
-      list.appendChild(card);
+      await Promise.all([loadJobs(), refreshStats(), loadBlockedCompanies()]);
+    });
+    list.appendChild(card);
+  }
+}
+
+function hideLiveSearchPanel() {
+  const panel = document.getElementById("liveSearchPanel");
+  if (!panel) return;
+  panel.hidden = true;
+  panel.replaceChildren();
+}
+
+function showLiveSearchPrompt(q, country) {
+  const panel = document.getElementById("liveSearchPanel");
+  if (!panel) return;
+  panel.replaceChildren();
+  const row = document.createElement("div");
+  row.className = "live-search-header";
+  const text = document.createElement("span");
+  text.className = "muted";
+  const label = [q ? `"${q}"` : "", country ? `in ${country}` : ""].filter(Boolean).join(" ");
+  text.textContent = label
+    ? `No local match for ${label}. Search authorized public job boards live?`
+    : "No local matches found. Search authorized public job boards live?";
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = "btn-primary";
+  btn.id = "liveSearchPromptBtn";
+  btn.textContent = "Search live now";
+  btn.addEventListener("click", () => searchJobsLive());
+  row.append(text, btn);
+  panel.appendChild(row);
+  panel.hidden = false;
+}
+
+function renderLiveSearchSummary(res) {
+  const panel = document.getElementById("liveSearchPanel");
+  if (!panel) return;
+  panel.replaceChildren();
+  const header = document.createElement("div");
+  header.className = "live-search-header";
+  const title = document.createElement("strong");
+  const scope = [res.query ? `"${res.query}"` : "", res.country ? `(${res.country})` : ""]
+    .filter(Boolean)
+    .join(" ");
+  title.textContent = `Live search ${scope}: ${res.fetched} fetched, ${res.matched} matched, ${res.added} new`;
+  const dismiss = document.createElement("button");
+  dismiss.type = "button";
+  dismiss.className = "btn-ghost";
+  dismiss.textContent = "Hide";
+  dismiss.addEventListener("click", hideLiveSearchPanel);
+  header.append(title, dismiss);
+  panel.appendChild(header);
+
+  const pills = document.createElement("div");
+  pills.className = "live-search-sources";
+  for (const src of res.sources || []) {
+    const pill = document.createElement("span");
+    pill.className = src.status === "ok" ? "pill pill-ok" : "pill pill-warn";
+    pill.textContent =
+      src.status === "ok"
+        ? `${src.name}: ${src.fetched} fetched · ${src.matched} matched · ${src.added} new`
+        : `${src.name}: ${src.status}`;
+    pills.appendChild(pill);
+  }
+  panel.appendChild(pills);
+
+  if (Array.isArray(res.errors) && res.errors.length) {
+    const errBox = document.createElement("div");
+    errBox.className = "live-search-errors";
+    errBox.textContent = res.errors.join(" | ");
+    panel.appendChild(errBox);
+  }
+  panel.hidden = false;
+}
+
+async function searchJobsLive() {
+  const q = document.getElementById("searchQuery").value.trim();
+  const wm = document.getElementById("filterWorkModel").value;
+  const country = document.getElementById("filterCountry").value.trim();
+  if (!q && !country) {
+    setStatus("jobsStatus", "Enter a keyword or country before searching live.", true);
+    hideLiveSearchPanel();
+    return;
+  }
+  const btn = document.getElementById("searchLiveBtn");
+  const promptBtn = document.getElementById("liveSearchPromptBtn");
+  const list = document.getElementById("jobsList");
+  const limit = state.settings?.default_sync_limit || 25;
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = "Searching live...";
+  }
+  if (promptBtn) promptBtn.disabled = true;
+  list.setAttribute("aria-busy", "true");
+  setStatus("jobsStatus", "Searching Bundesagentur, Arbeitnow, and Remotive live...");
+  try {
+    const res = await api("/api/jobs/live-search", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ query: q, country, work_model: wm, limit }),
+    });
+    renderLiveSearchSummary(res);
+    const jobs = Array.isArray(res.jobs) ? res.jobs : [];
+    if (!jobs.length) {
+      list.innerHTML = "";
+      setStatus(
+        "jobsStatus",
+        res.errors?.length
+          ? `No live jobs returned (${res.errors.length} source error${res.errors.length === 1 ? "" : "s"}).`
+          : `No live matches found across ${res.sources?.length || 0} authorized sources.`
+      );
+    } else {
+      renderJobCards(list, jobs);
+      setStatus(
+        "jobsStatus",
+        `Showing ${jobs.length} jobs (${res.added} added live, ${res.duplicates} duplicates)`
+      );
     }
+    await Promise.all([refreshStats(), loadSources(), loadDigest()]);
+  } catch (err) {
+    setStatus("jobsStatus", `Live search failed: ${err.message}`, true);
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = "Search live";
+    }
+    if (promptBtn) promptBtn.disabled = false;
+    list.removeAttribute("aria-busy");
+  }
+}
+
+async function loadJobs() {
+  const list = document.getElementById("jobsList");
+  list.setAttribute("aria-busy", "true");
+  setStatus("jobsStatus", "Loading jobs...");
+
+  const q = document.getElementById("searchQuery").value.trim();
+  const wm = document.getElementById("filterWorkModel").value;
+  const country = document.getElementById("filterCountry").value.trim();
+  const sort = document.getElementById("filterSort")?.value || "score";
+  const shortlisted = document.getElementById("filterShortlist").checked;
+  const includeDup = document.getElementById("filterDuplicates").checked;
+
+  const params = new URLSearchParams({
+    query: q,
+    work_model: wm,
+    country,
+    sort,
+    shortlisted_only: String(shortlisted),
+    include_duplicates: String(includeDup),
+  });
+
+  try {
+    const jobs = await api(`/api/jobs?${params.toString()}`);
+
+    if (!jobs.length) {
+      list.innerHTML = "";
+      const filtered = Boolean(q || wm || country || shortlisted || includeDup);
+      const total = state.stats?.total_jobs || 0;
+      setStatus(
+        "jobsStatus",
+        filtered && total > 0
+          ? `No jobs match the current filters (${total} jobs are stored). Clear the filters or search live.`
+          : "No jobs in the local database yet. Load the synthetic demo, sync a feed, or search live."
+      );
+      if (q || country) {
+        showLiveSearchPrompt(q, country);
+      } else {
+        hideLiveSearchPanel();
+      }
+      return;
+    }
+    hideLiveSearchPanel();
+    setStatus("jobsStatus", `Showing ${jobs.length} jobs`);
+    renderJobCards(list, jobs);
   } catch (err) {
     setStatus("jobsStatus", `Failed to load jobs: ${err.message}`, true);
   } finally {
@@ -2416,6 +2553,9 @@ document.addEventListener("DOMContentLoaded", async () => {
   document.getElementById("searchForm").addEventListener("submit", (e) => {
     e.preventDefault();
     loadJobs();
+  });
+  document.getElementById("searchLiveBtn")?.addEventListener("click", () => {
+    searchJobsLive();
   });
   document.getElementById("filterSort")?.addEventListener("change", () => loadJobs());
 

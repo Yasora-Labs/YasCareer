@@ -137,7 +137,34 @@
               <option value="hybrid">Hybrid</option>
               <option value="onsite">On-site</option>
             </select>
-            <input id="filterCountry" type="text" placeholder="Country (e.g. DE, CH)" aria-label="Country code" maxlength="10" />
+            <input id="filterCountry" type="text" list="countryOptions" placeholder="Country (e.g. Germany, DE)" aria-label="Country name or code" />
+            <datalist id="countryOptions">
+              <option value="Germany">DE</option>
+              <option value="Austria">AT</option>
+              <option value="Switzerland">CH</option>
+              <option value="United Kingdom">UK</option>
+              <option value="United States">US</option>
+              <option value="Netherlands">NL</option>
+              <option value="Belgium">BE</option>
+              <option value="France">FR</option>
+              <option value="Spain">ES</option>
+              <option value="Portugal">PT</option>
+              <option value="Italy">IT</option>
+              <option value="Poland">PL</option>
+              <option value="Ireland">IE</option>
+              <option value="Sweden">SE</option>
+              <option value="Norway">NO</option>
+              <option value="Denmark">DK</option>
+              <option value="Finland">FI</option>
+              <option value="Czechia">CZ</option>
+              <option value="Hungary">HU</option>
+              <option value="Romania">RO</option>
+              <option value="Canada">CA</option>
+              <option value="Australia">AU</option>
+              <option value="New Zealand">NZ</option>
+              <option value="Europe">EU</option>
+              <option value="Global">GLOBAL</option>
+            </datalist>
             <select id="filterSort" aria-label="Sort jobs">
               <option value="score">Best match</option>
               <option value="opened_at">Newest opened</option>
@@ -151,6 +178,7 @@
               <span>Show duplicates</span>
             </label>
             <button class="btn-secondary" type="submit">Filter</button>
+            <button id="searchLiveBtn" class="btn-primary" type="button">Search live</button>
           </form>
 
           <div id="quickFilters" class="quick-chips" role="group" aria-label="Quick filters">
@@ -164,6 +192,7 @@
           </div>
 
           <div id="jobsStatus" class="status-line" role="status" aria-live="polite"></div>
+          <div id="liveSearchPanel" class="live-search-panel glass-surface" hidden aria-live="polite"></div>
           <div id="jobsList" class="cards-stack"></div>
         </section>
 

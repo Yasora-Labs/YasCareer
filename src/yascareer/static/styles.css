@@ -429,7 +429,7 @@ select {
   flex: 1 1 220px;
 }
 .filter-bar input[type="text"] {
-  width: 140px;
+  width: 185px;
 }
 .checkbox-label {
   display: inline-flex;
@@ -600,6 +600,32 @@ a.btn-ghost {
   color: var(--text-secondary);
   min-height: 18px;
   margin-top: 8px;
+}
+.live-search-panel {
+  margin-block: 10px 4px;
+  padding: 12px 16px;
+  border-radius: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.live-search-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 13px;
+}
+.live-search-sources {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.live-search-errors {
+  font-size: 12px;
+  color: var(--err);
+  overflow-wrap: anywhere;
 }
 .pwa-status {
   font-size: 11px;

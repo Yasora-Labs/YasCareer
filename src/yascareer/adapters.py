@@ -50,7 +50,7 @@ DIRECT_ATS_ADAPTERS = frozenset(
 # non-truncated, non-empty fetch has been withdrawn.
 COMPLETE_LISTING_ADAPTERS = DIRECT_ATS_ADAPTERS
 _USER_AGENT = "YasCareer/0.1 (local-first job assistant; +https://github.com/Yasora-Labs/YasCareer)"
-BUNDESAGENTUR_ENDPOINT = "https://rest.arbeitsagentur.de/jobboerse/jobsuche-service/pc/v4/jobs"
+BUNDESAGENTUR_ENDPOINT = "https://rest.arbeitsagentur.de/jobboerse/jobsuche-service/pc/v6/jobs"
 BUNDESAGENTUR_API_KEY = "jobboerse-jobsuche"  # public, documented key (bundesAPI); not a secret
 BLOCKED_DOMAINS = frozenset(
     {
@@ -326,6 +326,145 @@ _COUNTRY_MARKERS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("NZ", ("new zealand", "auckland", "wellington")),
     ("US", ("united states", "usa", "san francisco", "new york", "seattle", "austin", "boston")),
 )
+
+
+COUNTRY_ALIASES: dict[str, str] = {
+    "de": "DE",
+    "deu": "DE",
+    "ger": "DE",
+    "germany": "DE",
+    "deutschland": "DE",
+    "bundesrepublik deutschland": "DE",
+    "at": "AT",
+    "aut": "AT",
+    "austria": "AT",
+    "österreich": "AT",
+    "oesterreich": "AT",
+    "ch": "CH",
+    "che": "CH",
+    "switzerland": "CH",
+    "schweiz": "CH",
+    "suisse": "CH",
+    "svizzera": "CH",
+    "uk": "UK",
+    "gb": "UK",
+    "gbr": "UK",
+    "united kingdom": "UK",
+    "great britain": "UK",
+    "britain": "UK",
+    "england": "UK",
+    "scotland": "UK",
+    "wales": "UK",
+    "us": "US",
+    "usa": "US",
+    "u.s.": "US",
+    "u.s.a.": "US",
+    "united states": "US",
+    "united states of america": "US",
+    "america": "US",
+    "nl": "NL",
+    "nld": "NL",
+    "netherlands": "NL",
+    "the netherlands": "NL",
+    "holland": "NL",
+    "nederland": "NL",
+    "be": "BE",
+    "bel": "BE",
+    "belgium": "BE",
+    "belgique": "BE",
+    "belgië": "BE",
+    "belgie": "BE",
+    "fr": "FR",
+    "fra": "FR",
+    "france": "FR",
+    "es": "ES",
+    "esp": "ES",
+    "spain": "ES",
+    "españa": "ES",
+    "espana": "ES",
+    "pt": "PT",
+    "prt": "PT",
+    "portugal": "PT",
+    "it": "IT",
+    "ita": "IT",
+    "italy": "IT",
+    "italia": "IT",
+    "pl": "PL",
+    "pol": "PL",
+    "poland": "PL",
+    "polska": "PL",
+    "ie": "IE",
+    "irl": "IE",
+    "ireland": "IE",
+    "se": "SE",
+    "swe": "SE",
+    "sweden": "SE",
+    "sverige": "SE",
+    "no": "NO",
+    "nor": "NO",
+    "norway": "NO",
+    "norge": "NO",
+    "dk": "DK",
+    "dnk": "DK",
+    "denmark": "DK",
+    "danmark": "DK",
+    "fi": "FI",
+    "fin": "FI",
+    "finland": "FI",
+    "suomi": "FI",
+    "cz": "CZ",
+    "cze": "CZ",
+    "czechia": "CZ",
+    "czech republic": "CZ",
+    "česko": "CZ",
+    "cesko": "CZ",
+    "hu": "HU",
+    "hun": "HU",
+    "hungary": "HU",
+    "magyarország": "HU",
+    "magyarorszag": "HU",
+    "ro": "RO",
+    "rou": "RO",
+    "romania": "RO",
+    "românia": "RO",
+    "ca": "CA",
+    "can": "CA",
+    "canada": "CA",
+    "au": "AU",
+    "aus": "AU",
+    "australia": "AU",
+    "nz": "NZ",
+    "nzl": "NZ",
+    "new zealand": "NZ",
+    "eu": "EU",
+    "europe": "EU",
+    "european union": "EU",
+    "emea": "EU",
+    "global": "GLOBAL",
+    "worldwide": "GLOBAL",
+    "anywhere": "GLOBAL",
+    "remote worldwide": "GLOBAL",
+    "international": "GLOBAL",
+}
+
+
+def normalize_country(value: str | None) -> str:
+    """Normalize common country names, local names, and aliases to YasCareer ISO codes."""
+    raw = re.sub(r"\s+", " ", (value or "").strip())
+    if not raw:
+        return ""
+    lower = raw.lower()
+    if lower in COUNTRY_ALIASES:
+        return COUNTRY_ALIASES[lower]
+    paren = re.match(r"^(.*?)\s*\(([A-Za-z]{2,6})\)$", raw)
+    if paren:
+        inner = paren.group(2).lower()
+        outer = paren.group(1).strip().lower()
+        if inner in COUNTRY_ALIASES:
+            return COUNTRY_ALIASES[inner]
+        if outer in COUNTRY_ALIASES:
+            return COUNTRY_ALIASES[outer]
+    return raw.upper()
 
 
 def _infer_country(location: str) -> str:

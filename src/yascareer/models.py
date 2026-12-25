@@ -170,6 +170,13 @@ class JobAlertImportRequest(BaseModel):
     source_hint: str = ""
 
 
+class LiveSearchRequest(BaseModel):
+    query: str = Field(default="", max_length=120)
+    country: str = Field(default="", max_length=60)
+    work_model: str = Field(default="", max_length=20)
+    limit: int = Field(default=25, ge=1, le=100)
+
+
 class SourceUpdate(BaseModel):
     name: str | None = None
     config: dict[str, Any] | None = None
