@@ -268,9 +268,13 @@ def parse_bundesagentur_payload(
     homeoffice = bool(config.get("homeoffice"))
     raw_items = payload.get("ergebnisliste")
     if raw_items is None:
-        raw_items = payload.get("stellenangebote") or []
+        raw_items = payload.get("stellenangebote")
+    if not isinstance(raw_items, list):
+        return []
     results: list[NormalizedJob] = []
     for item in raw_items[:limit]:
+        if not isinstance(item, dict):
+            continue
         refnr = str(item.get("referenznummer") or item.get("refnr") or "").strip()
         if not refnr:
             continue
@@ -293,11 +297,14 @@ def parse_bundesagentur_payload(
         region = str(place.get("region") or "").strip() if isinstance(place, dict) else ""
         location = ", ".join(part for part in (city, region) if part)
         profession = str(item.get("hauptberuf") or item.get("beruf") or "").strip()
-        all_roles = [
-            str(r).strip()
-            for r in (item.get("alleBerufe") or item.get("weitereBerufe") or [])
-            if str(r).strip()
-        ]
+        raw_roles = item.get("alleBerufe")
+        if not isinstance(raw_roles, list):
+            raw_roles = item.get("weitereBerufe")
+        all_roles = (
+            [str(r).strip() for r in raw_roles if str(r).strip()]
+            if isinstance(raw_roles, list)
+            else []
+        )
         desc_parts = [title]
         if profession and profession != title:
             desc_parts.append(profession)

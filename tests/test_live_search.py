@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 from yascareer.adapters import NormalizedJob, normalize_country
 from yascareer.app import create_app
 from yascareer.db import db_session
+from yascareer.regional_adapters import parse_bundesagentur_payload
 from yascareer.repository import search_jobs, upsert_jobs
 
 
@@ -338,3 +339,38 @@ def test_live_search_includes_bundesagentur_when_country_empty(tmp_path: Path) -
         body = res.json()
         assert {s["adapter"] for s in body["sources"]} == {"bundesagentur", "arbeitnow", "remotive"}
         assert any("rest.arbeitsagentur.de" in u for u in seen)
+
+
+def test_live_search_rejects_query_over_100_chars(tmp_path: Path) -> None:
+    app = create_app(tmp_path / "long_query.db")
+    with TestClient(app) as client:
+        res = client.post(
+            "/api/jobs/live-search",
+            json={"query": "a" * 101, "country": "DE"},
+        )
+        assert res.status_code == 422
+
+
+def test_parse_bundesagentur_handles_malformed_shapes_safely() -> None:
+    assert parse_bundesagentur_payload({"ergebnisliste": "not-a-list"}, {}) == []
+    jobs = parse_bundesagentur_payload(
+        {
+            "ergebnisliste": [
+                "not-a-dict",
+                42,
+                {
+                    "referenznummer": "BA-SAFE-1",
+                    "stellenangebotsTitel": "SAP ABAP Developer",
+                    "hauptberuf": "Softwareentwickler",
+                    "alleBerufe": "ABAP",
+                    "weitereBerufe": "SAP",
+                    "firma": "SafeCorp GmbH",
+                    "stellenlokationen": [{"adresse": {"ort": "Berlin", "region": "BERLIN"}}],
+                },
+            ]
+        },
+        {},
+    )
+    assert len(jobs) == 1
+    assert jobs[0].requirements == ["softwareentwickler"]
+    assert jobs[0].description == "SAP ABAP Developer. Softwareentwickler"

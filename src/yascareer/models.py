@@ -171,7 +171,7 @@ class JobAlertImportRequest(BaseModel):
 
 
 class LiveSearchRequest(BaseModel):
-    query: str = Field(default="", max_length=120)
+    query: str = Field(default="", max_length=100)
     country: str = Field(default="", max_length=60)
     work_model: str = Field(default="", max_length=20)
     limit: int = Field(default=25, ge=1, le=100)
